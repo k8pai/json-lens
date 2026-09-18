@@ -101,7 +101,8 @@ const MAX_COLUMN_WIDTH = 720
 const ESTIMATED_ROW_HEIGHT = 52
 const VIRTUAL_ROW_OVERSCAN = 10
 const HEADER_STRIP_CLASS = "sticky top-0 z-50 border-b bg-muted/95 backdrop-blur"
-const TABLE_SCROLL_CLASS = "relative isolate cursor-grab overflow-auto bg-card active:cursor-grabbing"
+const TABLE_SCROLL_CLASS =
+  "relative isolate cursor-grab overflow-auto bg-card outline-none active:cursor-grabbing focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
 const GRID_TABLE_CLASS = "w-full table-fixed border-collapse caption-bottom text-sm"
 const VALUE_CELL_CLASS = "overflow-hidden border-r px-2 align-top"
 // Stored widths remain the overflow baseline; the 100% minimum lets fixed-layout
@@ -374,7 +375,10 @@ export function TableWorkspace() {
           </div>
           <div
             ref={tableScrollRef}
+            aria-label="JSON data table"
             className={`${TABLE_SCROLL_CLASS} max-h-[64vh]`}
+            role="region"
+            tabIndex={0}
             onMouseDown={startDragScroll}
             onScroll={(event) => {
               parentVirtualRows.handleScroll(event.currentTarget)
@@ -1295,7 +1299,10 @@ function LocalDataTable({
         </div>
         <div
           ref={tableScrollRef}
+          aria-label={`${title} data table`}
           className={`${TABLE_SCROLL_CLASS} max-h-[48vh]`}
+          role="region"
+          tabIndex={0}
           onMouseDown={startDragScroll}
           onScroll={(event) => {
             subTableVirtualRows.handleScroll(event.currentTarget)

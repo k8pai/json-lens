@@ -3,16 +3,13 @@
 import { useMemo, useState } from "react"
 import {
   BracesIcon,
-  BracketsIcon,
-  CaseSensitiveIcon,
   ChevronDownIcon,
   ClipboardIcon,
   EraserIcon,
-  FileCheck2Icon,
   FileJsonIcon,
+  GitCompareArrowsIcon,
   Wand2Icon,
   WrapTextIcon,
-  XIcon,
 } from "lucide-react"
 
 import { Badge } from "@/components/ui/badge"
@@ -45,6 +42,10 @@ import {
 import { JsonCodeEditor, type JsonEditorMarker } from "./json-code-editor"
 import { useJsonLens } from "./json-lens-provider"
 import { JsonNavigationPanel } from "./json-navigation-panel"
+import {
+  JsonUtilityRail,
+  type JsonUtilityTool,
+} from "./json-utility-rail"
 import { SourceManagementPanel } from "./source-management-panel"
 import {
   ValidationRepairPanel,
@@ -73,8 +74,6 @@ type JsonValueType =
   | "number"
   | "object"
   | "string"
-type ActiveJsonTool = "extract" | "validate" | null
-
 type JsonDiffRow = {
   id: string
   kind: JsonDiffKind
@@ -112,12 +111,12 @@ const DIFF_TAGS: Array<{ kind: JsonDiffKind; label: string; title: string }> = [
   {
     kind: "left-only",
     label: "Left Only",
-    title: "Paths present in Source JSON and missing from Output JSON",
+    title: "Paths present in Source JSON and missing from Comparison JSON",
   },
   {
     kind: "right-only",
     label: "Right Only",
-    title: "Paths present in Output JSON and missing from Source JSON",
+    title: "Paths present in Comparison JSON and missing from Source JSON",
   },
   {
     kind: "changed",
@@ -150,7 +149,7 @@ export function JsonWorkspace() {
     useState<JsonValidationReport | null>(null)
   const [extractionResult, setExtractionResult] =
     useState<FieldExtractionResult | null>(null)
-  const [activeTool, setActiveTool] = useState<ActiveJsonTool>(null)
+  const [activeTool, setActiveTool] = useState<JsonUtilityTool | null>(null)
   const [activeMarkerId, setActiveMarkerId] = useState<string | undefined>()
   const [activeJsonPath, setActiveJsonPath] = useState<string | undefined>()
   const [activeDiffTags, setActiveDiffTags] = useState<Set<JsonDiffKind>>(
@@ -237,7 +236,9 @@ export function JsonWorkspace() {
     setOutputJson(formatted)
     setActiveTool(null)
     clearDiffResult()
-    lens.notify(`Converted field names to ${getKeyCaseLabel(mode)}.`)
+    lens.notify(
+      `Converted field names to ${getKeyCaseLabel(mode)} in Comparison JSON.`
+    )
   }
 
   function compareJsonDocuments() {
@@ -256,7 +257,7 @@ export function JsonWorkspace() {
     const right = parseJson(outputJson)
     if (right.error) {
       setDiffRows([])
-      setComparisonSummary(`Output JSON: ${right.error}`)
+      setComparisonSummary(`Comparison JSON: ${right.error}`)
       return
     }
 
@@ -296,16 +297,26 @@ export function JsonWorkspace() {
   }
 
   function beautifyOutputJson() {
-    formatLocalJson(outputJson, setOutputJson, "Output JSON beautified.", true)
+    formatLocalJson(
+      outputJson,
+      setOutputJson,
+      "Comparison JSON beautified.",
+      true
+    )
   }
 
   function minifyOutputJson() {
-    formatLocalJson(outputJson, setOutputJson, "Output JSON minified.", false)
+    formatLocalJson(
+      outputJson,
+      setOutputJson,
+      "Comparison JSON minified.",
+      false
+    )
   }
 
   async function copyOutputJson() {
     await copyText(outputJson)
-    lens.notify("Output JSON copied.")
+    lens.notify("Comparison JSON copied.")
   }
 
   function clearOutputJson() {
@@ -313,7 +324,7 @@ export function JsonWorkspace() {
     clearDiffResult()
   }
 
-  function toggleActiveTool(tool: Exclude<ActiveJsonTool, null>) {
+  function toggleActiveTool(tool: JsonUtilityTool) {
     setActiveTool((current) => (current === tool ? null : tool))
     setActiveMarkerId(undefined)
   }
@@ -366,96 +377,6 @@ export function JsonWorkspace() {
     lens.notify(`${getJsonTransformLabel(mode)} complete.`)
   }
 
-  const toolsPanel = (
-    <Card size="sm">
-      <CardContent className="flex flex-wrap items-center gap-2">
-        <div className="mr-1 flex items-center gap-2 text-xs text-muted-foreground">
-          <FileJsonIcon className="size-3.5" />
-          <span className="font-medium text-foreground">JSON tools</span>
-        </div>
-        <Badge
-          variant={lens.largeInputWarning ? "destructive" : "secondary"}
-          className="h-7 rounded-full px-2 text-xs"
-        >
-          {lens.inputSizeLabel}
-        </Badge>
-        {lens.largeDataMode && lens.isProcessing ? (
-          <Badge variant="outline" className="h-7 rounded-full px-2 text-xs">
-            {lens.processingProgressLabel}
-          </Badge>
-        ) : null}
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
-              variant="secondary"
-              size="sm"
-              className={TOOL_CHIP_CLASS}
-              disabled={disableLargeLeftOperation}
-              title="Convert source JSON field names into output JSON"
-            >
-              <CaseSensitiveIcon data-icon="inline-start" />
-              Convert Fields
-              <ChevronDownIcon data-icon="inline-end" />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="start">
-            <DropdownMenuLabel>Field-name case</DropdownMenuLabel>
-            <DropdownMenuSeparator />
-            {KEY_CASE_OPTIONS.map((option) => (
-              <DropdownMenuItem
-                key={option.mode}
-                onSelect={() => runKeyCaseConversion(option.mode)}
-              >
-                {option.label}
-              </DropdownMenuItem>
-            ))}
-          </DropdownMenuContent>
-        </DropdownMenu>
-        <Button
-          variant="outline"
-          size="sm"
-          className={TOOL_CHIP_CLASS}
-          title="Compare Source JSON against Output JSON"
-          disabled={!outputJson.trim() || disableLargeCompare}
-          onClick={compareJsonDocuments}
-        >
-          <BracesIcon data-icon="inline-start" />
-          Diff
-        </Button>
-        <Button
-          type="button"
-          variant={activeTool === "extract" ? "secondary" : "outline"}
-          size="sm"
-          className={cn(
-            TOOL_CHIP_CLASS,
-            activeTool === "extract" && "border-primary/50 bg-primary/10 text-primary"
-          )}
-          title="Open advanced JSON extraction"
-          aria-pressed={activeTool === "extract"}
-          onClick={() => toggleActiveTool("extract")}
-        >
-          <BracketsIcon data-icon="inline-start" />
-          Extract
-        </Button>
-        <Button
-          type="button"
-          variant={activeTool === "validate" ? "secondary" : "outline"}
-          size="sm"
-          className={cn(
-            TOOL_CHIP_CLASS,
-            activeTool === "validate" && "border-primary/50 bg-primary/10 text-primary"
-          )}
-          title="Open JSON validation and repair"
-          aria-pressed={activeTool === "validate"}
-          onClick={() => toggleActiveTool("validate")}
-        >
-          <FileCheck2Icon data-icon="inline-start" />
-          Validate
-        </Button>
-      </CardContent>
-    </Card>
-  )
-
   const leftEditor = (
     <Card size="sm">
       <CardHeader className="gap-2 sm:grid-cols-[1fr_auto]">
@@ -499,38 +420,26 @@ export function JsonWorkspace() {
       <CardHeader className="gap-2 sm:grid-cols-[1fr_auto]">
         <CardTitle className="flex items-center gap-2">
           <FileJsonIcon className="size-4" />
-          Output JSON
+          Comparison JSON
         </CardTitle>
-        <div className="flex items-center gap-1.5">
-          <JsonEditorActions
-            disabled={disableLargeOutputOperation}
-            hasValue={Boolean(outputJson.trim())}
-            onBeautify={beautifyOutputJson}
-            onCopy={copyOutputJson}
-            onMinify={minifyOutputJson}
-            onClear={clearOutputJson}
-            onTransform={(mode) =>
-              transformLocalJson(outputJson, setOutputJson, mode)
-            }
-          />
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            aria-label="Close and clear Output JSON"
-            title="Close and clear Output JSON"
-            onClick={clearOutputJson}
-          >
-            <XIcon />
-          </Button>
-        </div>
+        <JsonEditorActions
+          disabled={disableLargeOutputOperation}
+          hasValue={Boolean(outputJson.trim())}
+          onBeautify={beautifyOutputJson}
+          onCopy={copyOutputJson}
+          onMinify={minifyOutputJson}
+          onClear={clearOutputJson}
+          onTransform={(mode) =>
+            transformLocalJson(outputJson, setOutputJson, mode)
+          }
+        />
       </CardHeader>
       <CardContent>
         <JsonCodeEditor
-          aria-label="Output JSON editor"
+          aria-label="Comparison JSON editor"
           activeMarkerId={activeMarkerId}
           markers={outputEditorMarkers}
-          placeholder="Paste a second JSON here, or generate output from a top operation."
+          placeholder="Paste the JSON you want to compare against the source."
           value={outputJson}
           onContextCopy={lens.notify}
           onChange={(value) => {
@@ -542,48 +451,10 @@ export function JsonWorkspace() {
     </Card>
   )
 
-  const activeToolPanel =
-    activeTool === "extract" ? (
-      <FieldValueExtractor
-        sourceJson={lens.jsonInput}
-        result={extractionResult}
-        notify={lens.notify}
-        onClose={() => setActiveTool(null)}
-        onResultChange={setExtractionResult}
-      />
-    ) : activeTool === "validate" ? (
-      <ValidationRepairPanel
-        sourceJson={lens.jsonInput}
-        report={validationReport}
-        notify={lens.notify}
-        onClose={() => setActiveTool(null)}
-        onReportChange={setValidationReport}
-      />
-    ) : null
-
-  const contextualRightPanel =
-    activeTool === "extract" && extractionResult ? (
-      <FieldExtractionResultPanel result={extractionResult} notify={lens.notify} />
-    ) : activeTool === "validate" && validationReport ? (
-      <ValidationReportPanel
-        sourceJson={lens.jsonInput}
-        report={validationReport}
-        notify={lens.notify}
-        onApplyRepair={(repairedJson) => {
-          lens.setJsonInput(repairedJson)
-          setValidationReport(null)
-          setExtractionResult(null)
-          clearDiffResult()
-        }}
-        onSelectIssue={(issue) => setActiveMarkerId(`validation-${issue.id}`)}
-      />
-    ) : activeTool === null && outputJson.trim() ? (
-      rightPanel
-    ) : null
-
-  return (
-    <section className="space-y-4">
+  const utilityPanel =
+    activeTool === "source" ? (
       <SourceManagementPanel />
+    ) : activeTool === "navigate" ? (
       <JsonNavigationPanel
         activePath={activeJsonPath}
         indentationWidth={lens.indentationWidth}
@@ -593,23 +464,126 @@ export function JsonWorkspace() {
         onIndentationWidthChange={lens.setIndentationWidth}
         onSelectPath={selectJsonPath}
       />
-      {toolsPanel}
-      {activeToolPanel}
-      <div className={cn("grid gap-4", contextualRightPanel && "xl:grid-cols-2")}>
-        {leftEditor}
-        {contextualRightPanel}
-      </div>
-      {comparisonSummary || diffRows.length ? (
-        <DiffResultTable
-          activeTags={activeDiffTags}
-          counts={diffTagCounts}
-          filteredRows={filteredDiffRows}
-          message={comparisonSummary}
-          rows={diffRows}
-          onSelectRow={(row) => setActiveMarkerId(`diff-${row.id}`)}
-          onToggleTag={toggleDiffTag}
+    ) : activeTool === "convert" ? (
+      <Card size="sm">
+        <CardHeader>
+          <CardTitle>Field-name case</CardTitle>
+        </CardHeader>
+        <CardContent className="grid gap-2 sm:grid-cols-2">
+          {KEY_CASE_OPTIONS.map((option) => (
+            <Button
+              key={option.mode}
+              type="button"
+              variant="outline"
+              className="justify-start"
+              disabled={disableLargeLeftOperation}
+              onClick={() => runKeyCaseConversion(option.mode)}
+            >
+              {option.label}
+            </Button>
+          ))}
+        </CardContent>
+      </Card>
+    ) : activeTool === "extract" ? (
+      <div className="flex flex-col gap-4">
+        <FieldValueExtractor
+          sourceJson={lens.jsonInput}
+          result={extractionResult}
+          notify={lens.notify}
+          onClose={() => setActiveTool(null)}
+          onResultChange={setExtractionResult}
         />
-      ) : null}
+        {extractionResult ? (
+          <FieldExtractionResultPanel
+            result={extractionResult}
+            notify={lens.notify}
+          />
+        ) : null}
+      </div>
+    ) : activeTool === "validate" ? (
+      <div className="flex flex-col gap-4">
+        <ValidationRepairPanel
+          sourceJson={lens.jsonInput}
+          report={validationReport}
+          notify={lens.notify}
+          onClose={() => setActiveTool(null)}
+          onReportChange={setValidationReport}
+        />
+        {validationReport ? (
+          <ValidationReportPanel
+            sourceJson={lens.jsonInput}
+            report={validationReport}
+            notify={lens.notify}
+            onApplyRepair={(repairedJson) => {
+              lens.setJsonInput(repairedJson)
+              setValidationReport(null)
+              setExtractionResult(null)
+              setActiveTool(null)
+              clearDiffResult()
+            }}
+            onSelectIssue={(issue) => {
+              setActiveMarkerId(`validation-${issue.id}`)
+              setActiveTool(null)
+            }}
+          />
+        ) : null}
+      </div>
+    ) : null
+
+  return (
+    <section className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1fr)_3rem]">
+      <div className="lg:col-start-2 lg:row-start-1">
+        <JsonUtilityRail
+          activeTool={activeTool}
+          panel={utilityPanel}
+          onToolChange={(tool) => {
+            if (tool) toggleActiveTool(tool)
+            else setActiveTool(null)
+          }}
+        />
+      </div>
+
+      <div className="flex min-w-0 flex-col gap-4 lg:col-start-1 lg:row-start-1">
+        <div className="flex flex-col gap-3 border-y py-3 sm:flex-row sm:items-center">
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge
+              variant={lens.largeInputWarning ? "destructive" : "secondary"}
+            >
+              Source {lens.inputSizeLabel}
+            </Badge>
+            {lens.largeDataMode && lens.isProcessing ? (
+              <Badge variant="outline">{lens.processingProgressLabel}</Badge>
+            ) : null}
+          </div>
+          <Button
+            type="button"
+            className="sm:ml-auto"
+            title="Compare Source JSON against Comparison JSON"
+            disabled={!outputJson.trim() || disableLargeCompare}
+            onClick={compareJsonDocuments}
+          >
+            <GitCompareArrowsIcon data-icon="inline-start" />
+            Compare JSON
+          </Button>
+        </div>
+
+        <div className="grid min-w-0 gap-4 xl:grid-cols-2">
+          {leftEditor}
+          {rightPanel}
+        </div>
+
+        {comparisonSummary || diffRows.length ? (
+          <DiffResultTable
+            activeTags={activeDiffTags}
+            counts={diffTagCounts}
+            filteredRows={filteredDiffRows}
+            message={comparisonSummary}
+            rows={diffRows}
+            onSelectRow={(row) => setActiveMarkerId(`diff-${row.id}`)}
+            onToggleTag={toggleDiffTag}
+          />
+        ) : null}
+      </div>
     </section>
   )
 }
@@ -637,7 +611,7 @@ function DiffResultTable({
     <Card size="sm">
       <CardHeader className="gap-2 sm:grid-cols-[1fr_auto]">
         <CardTitle className="flex items-center gap-2">
-          <BracesIcon className="size-4" />
+          <GitCompareArrowsIcon className="size-4" />
           Diff result
         </CardTitle>
         {rows.length ? (
@@ -691,9 +665,9 @@ function DiffResultTable({
                     <TableHead className="w-36">Tag</TableHead>
                     <TableHead className="min-w-64">Path</TableHead>
                     <TableHead className="min-w-64">Source value</TableHead>
-                    <TableHead className="min-w-64">Output value</TableHead>
+                    <TableHead className="min-w-64">Comparison value</TableHead>
                     <TableHead className="w-28">Source type</TableHead>
-                    <TableHead className="w-28">Output type</TableHead>
+                    <TableHead className="w-28">Comparison type</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
