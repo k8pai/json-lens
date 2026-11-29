@@ -3,6 +3,7 @@ import {
   Code2Icon,
   DownloadIcon,
   FileCode2Icon,
+  FileTextIcon,
   FlaskConicalIcon,
   GaugeIcon,
   GitCompareArrowsIcon,
@@ -25,6 +26,10 @@ export type WorkspaceNavGroup = {
 }
 
 export const WORKSPACE_NAV_GROUPS: WorkspaceNavGroup[] = [
+  {
+    label: "Documents",
+    items: [{ href: "/pdf", label: "PDF Viewer", description: "View base64 PDFs and local PDF files.", icon: FileTextIcon }],
+  },
   {
     label: "Explore",
     items: [
@@ -120,6 +125,6 @@ export const WORKSPACE_NAV_ITEMS = WORKSPACE_NAV_GROUPS.flatMap(
 export function findWorkspaceNavItem(pathname: string) {
   return (
     WORKSPACE_NAV_ITEMS.find((item) => item.href === pathname) ??
-    WORKSPACE_NAV_ITEMS[0]
+    WORKSPACE_NAV_ITEMS.find((item) => item.href === "/json")!
   )
 }
