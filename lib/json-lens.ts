@@ -72,7 +72,8 @@ export type ArrayColumnCandidate = {
 }
 
 export type JsonLensProcessedData = {
-  parseResult: ParseResult
+  // Validation status only: payload-dependent tools must parse the active source.
+  parseResult: Omit<ParseResult, "value">
   rows: FlatRow[]
   totalRows: number
   columns: string[]
@@ -643,7 +644,8 @@ export function safePropertyName(name: string) {
 export function generateTypes(value: unknown, rootName = "Root") {
   const rootTypeName = safeInterfaceName(rootName)
   const declarations: string[] = []
-  const seenNames = new Set<string>()
+  // Reserve the root alias so array item interfaces cannot shadow it.
+  const seenNames = new Set<string>(Array.isArray(value) ? [rootTypeName] : [])
 
   function uniqueName(name: string) {
     let candidate = safeInterfaceName(name)
@@ -709,7 +711,7 @@ export function generateTypes(value: unknown, rootName = "Root") {
     const objectItems = value.filter(isRecord)
 
     if (objectItems.length === value.length && objectItems.length > 0) {
-      const itemType = inferObject(objectItems, rootTypeName)
+      const itemType = inferObject(objectItems, `${rootTypeName}Item`)
       rootDeclaration = `type ${rootTypeName} = ${itemType}[];`
     } else {
       rootDeclaration = `type ${rootTypeName} = ${inferArray(value, rootTypeName)};`
@@ -792,7 +794,7 @@ export function createJsonLensProcessedDataWithConfig(
 
   if (parseResult.error) {
     return {
-      parseResult,
+      parseResult: { error: parseResult.error, line: parseResult.line, column: parseResult.column },
       rows: [],
       totalRows: 0,
       columns: [],
@@ -881,7 +883,7 @@ export function createJsonLensProcessedDataWithConfig(
   })
 
   return {
-    parseResult: { ...parseResult, value: null },
+    parseResult: { error: null },
     rows,
     totalRows,
     columns,

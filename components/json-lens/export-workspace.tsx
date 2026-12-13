@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useRef, useState } from "react"
+import { useMemo, useState } from "react"
 import {
   ClipboardIcon,
   DownloadIcon,
@@ -14,26 +14,34 @@ import type { ComponentType, SVGProps } from "react"
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Input } from "@/components/ui/input"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import {
-  copyText,
-  downloadText,
-  stringifyPretty,
-} from "@/lib/json-lens"
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card"
+import { Input } from "@/components/ui/input"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
+import { copyText, downloadText, stringifyPretty } from "@/lib/json-lens"
 import {
   exportSelectedSubtree,
   getExportFilename,
   getExportMimeType,
   rowsToMarkdownTable,
-  rowsToNdjson,
   rowsToTsv,
   serializeExport,
+  isContractExport,
   type ExportFormat,
 } from "@/lib/json-exports"
-import { buildContractBundle } from "@/lib/json-schema-contracts"
-import type { ExportWorkerResponse } from "@/lib/json-export.worker"
+import { readOperationSource } from "@/lib/json-operation-source"
+import { useJsonExport } from "@/hooks/use-json-export"
 
 import { useJsonLens } from "./json-lens-provider"
 
@@ -41,85 +49,75 @@ type Icon = ComponentType<SVGProps<SVGSVGElement>>
 
 export function ExportWorkspace() {
   const lens = useJsonLens()
-  const workerRef = useRef<Worker | null>(null)
-  const requestIdRef = useRef(0)
   const [format, setFormat] = useState<ExportFormat>("csv")
   const [subtreePath, setSubtreePath] = useState("$")
-  const [isExporting, setIsExporting] = useState(false)
-  const [exportOutput, setExportOutput] = useState("")
-  const bundle = useMemo(
-    () => (lens.parseResult.error ? undefined : buildContractBundle(lens.parseResult.value)),
-    [lens.parseResult.error, lens.parseResult.value]
+  const source = useMemo(
+    () => readOperationSource(lens.jsonInput),
+    [lens.jsonInput]
   )
-
-  function serializeSelectedFormat() {
-    return serializeExport({
-      bundle,
+  const request = useMemo(
+    () => ({
       columns: lens.visibleColumns,
       format,
       indentationWidth: lens.indentationWidth,
       input: lens.jsonInput,
       rows: lens.filteredRows,
-    })
-  }
-
-  function runWorkerExport() {
-    if (typeof Worker === "undefined") {
-      setExportOutput(serializeSelectedFormat())
-      return
-    }
-
-    const requestId = requestIdRef.current + 1
-    requestIdRef.current = requestId
-    setIsExporting(true)
-    workerRef.current?.terminate()
-    const worker = new Worker(new URL("../../lib/json-export.worker.ts", import.meta.url), {
-      type: "module",
-    })
-    workerRef.current = worker
-
-    worker.onmessage = (event: MessageEvent<ExportWorkerResponse>) => {
-      const response = event.data
-      if (response.id !== requestId) return
-
-      if (response.ok) {
-        setExportOutput(response.output)
-        lens.notify("Export generated in worker.")
-      } else {
-        lens.notify(response.error)
-      }
-
-      setIsExporting(false)
-      worker.terminate()
-      workerRef.current = null
-    }
-
-    worker.onerror = (event) => {
-      lens.notify(event.message || "Worker export failed.")
-      setIsExporting(false)
-      worker.terminate()
-      workerRef.current = null
-    }
-
-    worker.postMessage({
-      id: requestId,
-      columns: lens.visibleColumns,
+    }),
+    [
+      lens.visibleColumns,
       format,
-      indentationWidth: lens.indentationWidth,
-      input: lens.jsonInput,
-      rows: lens.filteredRows,
-    })
-  }
+      lens.indentationWidth,
+      lens.jsonInput,
+      lens.filteredRows,
+    ]
+  )
+  const {
+    generate: runWorkerExport,
+    cancel,
+    isExporting,
+    output: exportOutput,
+    error,
+  } = useJsonExport(request)
+  const tableReady =
+    lens.isSourceCurrent && !lens.isProcessing && !lens.parseResult.error
+  const generationError =
+    format === "json"
+      ? ""
+      : isContractExport(format)
+        ? source.ok
+          ? ""
+          : source.error
+        : tableReady
+          ? ""
+          : lens.isSourceCurrent && lens.parseResult.error
+            ? lens.parseResult.error
+            : "Wait for the current source to finish processing."
 
   function cancelWorkerExport() {
-    workerRef.current?.terminate()
-    workerRef.current = null
-    setIsExporting(false)
+    cancel()
     lens.notify("Export canceled.")
   }
 
+  function downloadSchema() {
+    try {
+      downloadText(
+        "json-lens.schema.json",
+        serializeExport({ ...request, format: "json-schema" }),
+        "application/json"
+      )
+    } catch (error) {
+      lens.notify(
+        error instanceof Error ? error.message : "Schema export failed."
+      )
+    }
+  }
+
   function exportSubtree() {
-    const result = exportSelectedSubtree(lens.jsonInput, subtreePath, lens.indentationWidth)
+    const result = exportSelectedSubtree(
+      lens.jsonInput,
+      subtreePath,
+      lens.indentationWidth
+    )
     if (!result.ok) {
       lens.notify(result.error)
       return
@@ -139,17 +137,23 @@ export function ExportWorkspace() {
               Export builder
             </CardTitle>
             <CardDescription>
-              Generate table, document, and contract exports. Large serializations can run in a worker and be canceled.
+              Generate table, document, and contract exports. Large
+              serializations can run in a worker and be canceled.
             </CardDescription>
           </div>
           <Badge variant={isExporting ? "default" : "secondary"}>
-            {isExporting ? "Exporting" : `${lens.filteredRows.length.toLocaleString()} rows`}
+            {isExporting
+              ? "Exporting"
+              : `${lens.filteredRows.length.toLocaleString()} rows`}
           </Badge>
         </CardHeader>
         <CardContent className="grid gap-3 lg:grid-cols-[220px_1fr_auto_auto] lg:items-end">
           <label className="grid gap-2 text-sm font-medium">
             Format
-            <Select value={format} onValueChange={(value) => setFormat(value as ExportFormat)}>
+            <Select
+              value={format}
+              onValueChange={(value) => setFormat(value as ExportFormat)}
+            >
               <SelectTrigger>
                 <SelectValue />
               </SelectTrigger>
@@ -174,16 +178,39 @@ export function ExportWorkspace() {
           </label>
           <label className="grid gap-2 text-sm font-medium">
             Subtree path
-            <Input value={subtreePath} onChange={(event) => setSubtreePath(event.target.value)} />
+            <Input
+              value={subtreePath}
+              onChange={(event) => setSubtreePath(event.target.value)}
+            />
           </label>
-          <Button title="Generate export in a worker" disabled={isExporting} onClick={runWorkerExport}>
+          <Button
+            title="Generate export in a worker"
+            disabled={isExporting || !!generationError}
+            onClick={runWorkerExport}
+          >
             <DownloadIcon data-icon="inline-start" />
             Generate
           </Button>
-          <Button variant="outline" title="Cancel worker export" disabled={!isExporting} onClick={cancelWorkerExport}>
+          <Button
+            variant="outline"
+            title="Cancel worker export"
+            disabled={!isExporting}
+            onClick={cancelWorkerExport}
+          >
             <XIcon data-icon="inline-start" />
             Cancel
           </Button>
+          {(generationError || error) && (
+            <p role="alert" className="text-sm text-destructive lg:col-span-4">
+              {generationError || error}
+            </p>
+          )}
+          {lens.isPreview && (
+            <p className="text-xs text-muted-foreground lg:col-span-4">
+              Table formats export the current filtered preview. Source JSON and
+              contracts use the full source.
+            </p>
+          )}
           <div className="flex flex-wrap gap-2 lg:col-span-4">
             <Button
               variant="outline"
@@ -202,13 +229,21 @@ export function ExportWorkspace() {
               title="Download generated export"
               disabled={!exportOutput}
               onClick={() =>
-                downloadText(getExportFilename(format), exportOutput, getExportMimeType(format))
+                downloadText(
+                  getExportFilename(format),
+                  exportOutput,
+                  getExportMimeType(format)
+                )
               }
             >
               <DownloadIcon data-icon="inline-start" />
               Download Generated
             </Button>
-            <Button variant="outline" title="Export selected subtree as JSON" onClick={exportSubtree}>
+            <Button
+              variant="outline"
+              title="Export selected subtree as JSON"
+              onClick={exportSubtree}
+            >
               <FileJsonIcon data-icon="inline-start" />
               Export Subtree
             </Button>
@@ -216,101 +251,153 @@ export function ExportWorkspace() {
         </CardContent>
       </Card>
 
+      {exportOutput && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Generated export</CardTitle>
+            <CardDescription>
+              {format} · Matches Copy Generated and Download Generated.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <pre
+              aria-label="Generated export preview"
+              className="max-h-96 overflow-auto whitespace-pre-wrap rounded-md border bg-muted p-3 font-mono text-xs"
+            >
+              {exportOutput}
+            </pre>
+          </CardContent>
+        </Card>
+      )}
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-      <ExportAction
-        icon={Rows3Icon}
-        title="Visible table"
-        description={`${lens.filteredRows.length.toLocaleString()} filtered rows as CSV${
-          lens.isPreview ? " from the current preview" : ""
-        }.`}
-        primary="Download CSV"
-        onPrimary={() =>
-          downloadText(
-            "json-lens-visible-table.csv",
-            serializeExport({
-              bundle,
-              columns: lens.visibleColumns,
-              format: "csv",
-              indentationWidth: lens.indentationWidth,
-              input: lens.jsonInput,
-              rows: lens.filteredRows,
-            }),
-            "text/csv"
-          )
-        }
-        secondary="Copy CSV"
-        onSecondary={async () => {
-          await copyText(serializeExport({
-            bundle,
-            columns: lens.visibleColumns,
-            format: "csv",
-            indentationWidth: lens.indentationWidth,
-            input: lens.jsonInput,
-            rows: lens.filteredRows,
-          }))
-          lens.notify("Visible CSV copied.")
-        }}
-      />
-      <ExportAction
-        icon={FileJsonIcon}
-        title="Flattened JSON"
-        description={
-          lens.isPreview
-            ? "The current filtered preview shape as JSON."
-            : "The current filtered table shape as JSON."
-        }
-        primary="Download JSON"
-        onPrimary={() =>
-          downloadText(
-            "json-lens-flattened.json",
-            stringifyPretty(lens.filteredRows.map((row) => row.flat)),
-            "application/json"
-          )
-        }
-        secondary="Copy JSON"
-        onSecondary={async () => {
-          await copyText(stringifyPretty(lens.filteredRows.map((row) => row.flat)))
-          lens.notify("Flattened JSON copied.")
-        }}
-      />
-      <ExportAction
-        icon={FileJsonIcon}
-        title="Source JSON"
-        description="The source JSON exactly as shown in the editor."
-        primary="Download JSON"
-        onPrimary={() =>
-          downloadText("json-lens-source.json", lens.jsonInput, "application/json")
-        }
-        secondary="Copy source"
-        onSecondary={async () => {
-          await copyText(lens.jsonInput)
-          lens.notify("Source JSON copied.")
-        }}
-      />
-      <ExportAction
-        icon={FileSpreadsheetIcon}
-        title="Spreadsheet formats"
-        description="TSV, NDJSON, and Markdown table exports for external tools."
-        primary="Download TSV"
-        onPrimary={() => downloadText("json-lens-visible-table.tsv", rowsToTsv(lens.filteredRows, lens.visibleColumns), "text/tab-separated-values")}
-        secondary="Copy Markdown"
-        onSecondary={async () => {
-          await copyText(rowsToMarkdownTable(lens.filteredRows, lens.visibleColumns))
-          lens.notify("Markdown table copied.")
-        }}
-      />
-      <ExportAction
-        icon={FileCode2Icon}
-        title="Contracts"
-        description="Generated TypeScript, JSON Schema, Zod, and OpenAPI artifacts."
-        primary="Download Schema"
-        onPrimary={() => downloadText("json-lens.schema.json", bundle?.jsonSchemaText ?? "{}", "application/json")}
-        secondary="Copy NDJSON"
-        onSecondary={async () => {
-          await copyText(rowsToNdjson(lens.filteredRows))
-          lens.notify("NDJSON copied.")
-        }}
-      />
+        <ExportAction
+          icon={Rows3Icon}
+          title="Visible table"
+          primaryDisabled={!tableReady}
+          secondaryDisabled={!tableReady}
+          description={`${lens.filteredRows.length.toLocaleString()} filtered rows as CSV${
+            lens.isPreview ? " from the current preview" : ""
+          }.`}
+          primary="Download CSV"
+          onPrimary={() =>
+            downloadText(
+              "json-lens-visible-table.csv",
+              serializeExport({
+                columns: lens.visibleColumns,
+                format: "csv",
+                indentationWidth: lens.indentationWidth,
+                input: lens.jsonInput,
+                rows: lens.filteredRows,
+              }),
+              "text/csv"
+            )
+          }
+          secondary="Copy CSV"
+          onSecondary={async () => {
+            await copyText(
+              serializeExport({
+                columns: lens.visibleColumns,
+                format: "csv",
+                indentationWidth: lens.indentationWidth,
+                input: lens.jsonInput,
+                rows: lens.filteredRows,
+              })
+            )
+            lens.notify("Visible CSV copied.")
+          }}
+        />
+        <ExportAction
+          icon={FileJsonIcon}
+          title="Flattened JSON"
+          primaryDisabled={!tableReady}
+          secondaryDisabled={!tableReady}
+          description={
+            lens.isPreview
+              ? "The current filtered preview shape as JSON."
+              : "The current filtered table shape as JSON."
+          }
+          primary="Download JSON"
+          onPrimary={() =>
+            downloadText(
+              "json-lens-flattened.json",
+              stringifyPretty(lens.filteredRows.map((row) => row.flat)),
+              "application/json"
+            )
+          }
+          secondary="Copy JSON"
+          onSecondary={async () => {
+            await copyText(
+              stringifyPretty(lens.filteredRows.map((row) => row.flat))
+            )
+            lens.notify("Flattened JSON copied.")
+          }}
+        />
+        <ExportAction
+          icon={FileJsonIcon}
+          title="Source JSON"
+          description="The source JSON exactly as shown in the editor."
+          primary="Download JSON"
+          onPrimary={() =>
+            downloadText(
+              "json-lens-source.json",
+              lens.jsonInput,
+              "application/json"
+            )
+          }
+          secondary="Copy source"
+          onSecondary={async () => {
+            await copyText(lens.jsonInput)
+            lens.notify("Source JSON copied.")
+          }}
+        />
+        <ExportAction
+          icon={FileSpreadsheetIcon}
+          title="Spreadsheet formats"
+          primaryDisabled={!tableReady}
+          secondaryDisabled={!tableReady}
+          description="TSV, NDJSON, and Markdown table exports for external tools."
+          primary="Download TSV"
+          onPrimary={() =>
+            downloadText(
+              "json-lens-visible-table.tsv",
+              rowsToTsv(lens.filteredRows, lens.visibleColumns),
+              "text/tab-separated-values"
+            )
+          }
+          secondary="Copy Markdown"
+          onSecondary={async () => {
+            await copyText(
+              rowsToMarkdownTable(lens.filteredRows, lens.visibleColumns)
+            )
+            lens.notify("Markdown table copied.")
+          }}
+        />
+        <ExportAction
+          icon={FileCode2Icon}
+          title="Contracts"
+          description={
+            source.ok
+              ? "Generate TypeScript, JSON Schema, Zod, and OpenAPI in the builder above, or export the schema here."
+              : source.error
+          }
+          primary="Download Schema"
+          onPrimary={downloadSchema}
+          primaryDisabled={!source.ok}
+          secondary="Copy Schema"
+          secondaryDisabled={!source.ok}
+          onSecondary={async () => {
+            try {
+              await copyText(
+                serializeExport({ ...request, format: "json-schema" })
+              )
+              lens.notify("Schema copied.")
+            } catch (error) {
+              lens.notify(
+                error instanceof Error ? error.message : "Schema export failed."
+              )
+            }
+          }}
+        />
       </div>
     </section>
   )
@@ -324,7 +411,11 @@ function ExportAction({
   primary,
   secondary,
   title,
+  primaryDisabled = false,
+  secondaryDisabled = false,
 }: {
+  primaryDisabled?: boolean
+  secondaryDisabled?: boolean
   description: string
   icon: Icon
   onPrimary: () => void
@@ -343,11 +434,16 @@ function ExportAction({
         <CardDescription>{description}</CardDescription>
       </CardHeader>
       <CardContent className="grid gap-2">
-        <Button title={primary} onClick={onPrimary}>
+        <Button title={primary} disabled={primaryDisabled} onClick={onPrimary}>
           <DownloadIcon data-icon="inline-start" />
           {primary}
         </Button>
-        <Button variant="outline" title={secondary} onClick={onSecondary}>
+        <Button
+          variant="outline"
+          title={secondary}
+          disabled={secondaryDisabled}
+          onClick={onSecondary}
+        >
           <ClipboardIcon data-icon="inline-start" />
           {secondary}
         </Button>

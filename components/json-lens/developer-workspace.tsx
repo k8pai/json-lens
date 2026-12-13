@@ -22,13 +22,15 @@ import {
   CardTitle,
 } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import {
-  copyText,
-  downloadText,
-  parseJson,
-  stringifyPretty,
-} from "@/lib/json-lens"
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table"
+import { copyText, downloadText, stringifyPretty } from "@/lib/json-lens"
 import {
   buildContractBundle,
   createMockPayload,
@@ -38,6 +40,7 @@ import {
   generatePathList,
   inspectWebhookPayload,
 } from "@/lib/json-schema-contracts"
+import { readOperationSource } from "@/lib/json-operation-source"
 import { compareJsonValues } from "@/lib/json-diff"
 
 import { JsonCodeEditor } from "./json-code-editor"
@@ -47,23 +50,54 @@ export function DeveloperWorkspace() {
   const lens = useJsonLens()
   const [apiUrl, setApiUrl] = useState("https://api.example.com/resource")
   const [apiResponse, setApiResponse] = useState("")
+  // Reset source-derived results while keeping the user's response and URL inputs.
+  return (
+    <DeveloperDocument
+      key={`${lens.indentationWidth}:${lens.jsonInput}`}
+      apiUrl={apiUrl}
+      apiResponse={apiResponse}
+      setApiUrl={setApiUrl}
+      setApiResponse={setApiResponse}
+    />
+  )
+}
+
+function DeveloperDocument({
+  apiUrl,
+  apiResponse,
+  setApiUrl,
+  setApiResponse,
+}: {
+  apiUrl: string
+  apiResponse: string
+  setApiUrl: (value: string) => void
+  setApiResponse: (value: string) => void
+}) {
+  const lens = useJsonLens()
   const [formattedResponse, setFormattedResponse] = useState("")
-  const [compareRows, setCompareRows] = useState<ReturnType<typeof compareJsonValues>>([])
+  const [compareRows, setCompareRows] = useState<
+    ReturnType<typeof compareJsonValues>
+  >([])
   const [activeOutput, setActiveOutput] = useState("")
   const [activeOutputLabel, setActiveOutputLabel] = useState("Generated output")
-  const parsedSource = lens.parseResult.error ? null : lens.parseResult.value
+  const [comparisonMessage, setComparisonMessage] = useState("")
+  const source = useMemo(
+    () => readOperationSource(lens.jsonInput),
+    [lens.jsonInput]
+  )
   const pathList = useMemo(
-    () => (parsedSource === null ? [] : generatePathList(parsedSource)),
-    [parsedSource]
+    () => (source.ok ? generatePathList(source.value) : []),
+    [source]
   )
   const webhookSummary = useMemo(
-    () => (parsedSource === null ? null : inspectWebhookPayload(parsedSource)),
-    [parsedSource]
+    () => (source.ok ? inspectWebhookPayload(source.value) : null),
+    [source]
   )
 
   function formatApiResponse() {
-    const parsed = parseJson(apiResponse)
-    if (parsed.error) {
+    setFormattedResponse("")
+    const parsed = readOperationSource(apiResponse)
+    if (!parsed.ok) {
       lens.notify(parsed.error)
       return
     }
@@ -73,39 +107,52 @@ export function DeveloperWorkspace() {
   }
 
   function compareRequestResponse() {
-    const response = parseJson(apiResponse)
-    if (response.error || parsedSource === null) {
-      lens.notify(response.error ?? "Source JSON is invalid.")
+    setCompareRows([])
+    setComparisonMessage("")
+    const response = readOperationSource(apiResponse)
+    if (!response.ok || !source.ok) {
+      lens.notify(
+        !response.ok
+          ? response.error
+          : !source.ok
+            ? source.error
+            : "Source JSON is invalid."
+      )
       return
     }
 
-    setCompareRows(compareJsonValues(parsedSource, response.value))
-    lens.notify("Request and response compared.")
+    const rows = compareJsonValues(source.value, response.value)
+    setCompareRows(rows)
+    setComparisonMessage(
+      rows.length
+        ? `${rows.length} differences found.`
+        : "No differences found."
+    )
   }
 
   function generateMock() {
-    if (parsedSource === null) return
-    const mock = createMockPayload(buildContractBundle(parsedSource).jsonSchema)
+    if (!source.ok) return
+    const mock = createMockPayload(buildContractBundle(source.value).jsonSchema)
     setActiveOutputLabel("Mock payload")
     setActiveOutput(stringifyPretty(mock, lens.indentationWidth))
   }
 
   function generateFetch() {
-    if (parsedSource === null) return
+    if (!source.ok) return
     setActiveOutputLabel("Fetch snippet")
-    setActiveOutput(generateFetchSnippet(parsedSource, apiUrl))
+    setActiveOutput(generateFetchSnippet(source.value, apiUrl))
   }
 
   function generateFixture() {
-    if (parsedSource === null) return
+    if (!source.ok) return
     setActiveOutputLabel("Fixture file")
-    setActiveOutput(generateFixtureFile(parsedSource, "jsonLensPayload"))
+    setActiveOutput(generateFixtureFile(source.value, "jsonLensPayload"))
   }
 
   function generateAssertions() {
-    if (parsedSource === null) return
+    if (!source.ok) return
     setActiveOutputLabel("Path assertions")
-    setActiveOutput(generatePathAssertions(parsedSource))
+    setActiveOutput(generatePathAssertions(source.value))
   }
 
   async function copyOutput() {
@@ -115,7 +162,7 @@ export function DeveloperWorkspace() {
 
   function downloadOutput() {
     downloadText(
-      `json-lens-${activeOutputLabel.toLowerCase().replace(/\s+/g, "-")}.txt`,
+      `json-lens-${activeOutputLabel.toLowerCase().replace(/\s+/g, "-")}.${activeOutputLabel === "Mock payload" ? "json" : activeOutputLabel === "Fixture file" ? "ts" : "js"}`,
       activeOutput,
       "text/plain"
     )
@@ -124,6 +171,14 @@ export function DeveloperWorkspace() {
 
   return (
     <section className="space-y-4">
+      {!source.ok && (
+        <p
+          role="alert"
+          className="rounded-md border border-destructive/30 p-3 text-sm text-destructive"
+        >
+          {source.error}
+        </p>
+      )}
       <div className="grid gap-4 xl:grid-cols-2">
         <Card>
           <CardHeader>
@@ -132,7 +187,8 @@ export function DeveloperWorkspace() {
               API response
             </CardTitle>
             <CardDescription>
-              Format a response payload and compare it against the active source JSON.
+              Format a response payload and compare it against the active source
+              JSON.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
@@ -140,18 +196,27 @@ export function DeveloperWorkspace() {
               aria-label="API response JSON"
               placeholder="Paste API response JSON here."
               value={apiResponse}
-              onChange={setApiResponse}
+              onChange={(value) => {
+                setApiResponse(value)
+                setFormattedResponse("")
+                setCompareRows([])
+                setComparisonMessage("")
+              }}
               onContextCopy={lens.notify}
             />
             <div className="flex flex-wrap gap-2">
-              <Button title="Format API response" disabled={!apiResponse.trim()} onClick={formatApiResponse}>
+              <Button
+                title="Format API response"
+                disabled={!apiResponse.trim()}
+                onClick={formatApiResponse}
+              >
                 <PlayIcon data-icon="inline-start" />
                 Format
               </Button>
               <Button
                 variant="outline"
                 title="Compare source request with API response"
-                disabled={!apiResponse.trim()}
+                disabled={!source.ok || !apiResponse.trim()}
                 onClick={compareRequestResponse}
               >
                 <GitCompareArrowsIcon data-icon="inline-start" />
@@ -168,25 +233,52 @@ export function DeveloperWorkspace() {
               API utilities
             </CardTitle>
             <CardDescription>
-              Generate integration snippets and test artifacts from the active JSON.
+              Generate integration snippets and test artifacts from the active
+              JSON.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
             <label className="grid gap-2 text-sm font-medium">
               Endpoint URL
-              <Input value={apiUrl} onChange={(event) => setApiUrl(event.target.value)} />
+              <Input
+                value={apiUrl}
+                onChange={(event) => {
+                  setApiUrl(event.target.value)
+                  setActiveOutput("")
+                }}
+              />
             </label>
             <div className="grid gap-2 sm:grid-cols-2">
-              <Button variant="outline" title="Generate mock payload" onClick={generateMock}>
+              <Button
+                variant="outline"
+                title="Generate mock payload"
+                disabled={!source.ok}
+                onClick={generateMock}
+              >
                 Mock Payload
               </Button>
-              <Button variant="outline" title="Generate TypeScript fetch snippet" onClick={generateFetch}>
+              <Button
+                variant="outline"
+                title="Generate TypeScript fetch snippet"
+                disabled={!source.ok}
+                onClick={generateFetch}
+              >
                 Fetch Snippet
               </Button>
-              <Button variant="outline" title="Generate fixture file" onClick={generateFixture}>
+              <Button
+                variant="outline"
+                title="Generate fixture file"
+                disabled={!source.ok}
+                onClick={generateFixture}
+              >
                 Fixture
               </Button>
-              <Button variant="outline" title="Generate path assertions" onClick={generateAssertions}>
+              <Button
+                variant="outline"
+                title="Generate path assertions"
+                disabled={!source.ok}
+                onClick={generateAssertions}
+              >
                 Assertions
               </Button>
             </div>
@@ -202,15 +294,26 @@ export function DeveloperWorkspace() {
             await copyText(formattedResponse)
             lens.notify("Formatted response copied.")
           }}
-          onDownload={() => downloadText("json-lens-api-response.json", formattedResponse, "application/json")}
+          onDownload={() =>
+            downloadText(
+              "json-lens-api-response.json",
+              formattedResponse,
+              "application/json"
+            )
+          }
         />
       ) : null}
 
-      {compareRows.length ? (
+      {comparisonMessage ? (
         <Card>
           <CardHeader className="gap-2 sm:grid-cols-[1fr_auto]">
             <CardTitle>Request / response differences</CardTitle>
-            <Badge variant="secondary">{compareRows.length.toLocaleString()}</Badge>
+            <p role="status" className="text-xs text-muted-foreground">
+              {comparisonMessage}
+            </p>
+            <Badge variant="secondary">
+              {compareRows.length.toLocaleString()}
+            </Badge>
           </CardHeader>
           <CardContent>
             <div className="max-h-80 overflow-auto rounded-md border">
@@ -227,9 +330,15 @@ export function DeveloperWorkspace() {
                   {compareRows.map((row) => (
                     <TableRow key={row.id}>
                       <TableCell>{row.kind}</TableCell>
-                      <TableCell className="font-mono text-xs">{row.path}</TableCell>
-                      <TableCell className="font-mono text-xs">{row.leftValue}</TableCell>
-                      <TableCell className="font-mono text-xs">{row.rightValue}</TableCell>
+                      <TableCell className="font-mono text-xs">
+                        {row.path}
+                      </TableCell>
+                      <TableCell className="font-mono text-xs">
+                        {row.leftValue}
+                      </TableCell>
+                      <TableCell className="font-mono text-xs">
+                        {row.rightValue}
+                      </TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
@@ -240,7 +349,12 @@ export function DeveloperWorkspace() {
       ) : null}
 
       {activeOutput ? (
-        <OutputCard title={activeOutputLabel} value={activeOutput} onCopy={copyOutput} onDownload={downloadOutput} />
+        <OutputCard
+          title={activeOutputLabel}
+          value={activeOutput}
+          onCopy={copyOutput}
+          onDownload={downloadOutput}
+        />
       ) : null}
 
       <div className="grid gap-4 xl:grid-cols-[360px_1fr]">
@@ -250,13 +364,27 @@ export function DeveloperWorkspace() {
               <WebhookIcon className="size-4" />
               Webhook inspection
             </CardTitle>
-            <CardDescription>Common webhook identity fields inferred from the active JSON.</CardDescription>
+            <CardDescription>
+              Common webhook identity fields inferred from the active JSON.
+            </CardDescription>
           </CardHeader>
           <CardContent className="space-y-2 text-sm">
-            <SummaryRow label="Event" value={webhookSummary?.eventType ?? "unknown"} />
-            <SummaryRow label="Object ID" value={webhookSummary?.objectId ?? "unknown"} />
-            <SummaryRow label="Timestamp" value={webhookSummary?.timestamp ?? "unknown"} />
-            <SummaryRow label="Paths" value={(webhookSummary?.pathCount ?? 0).toLocaleString()} />
+            <SummaryRow
+              label="Event"
+              value={webhookSummary?.eventType ?? "unknown"}
+            />
+            <SummaryRow
+              label="Object ID"
+              value={webhookSummary?.objectId ?? "unknown"}
+            />
+            <SummaryRow
+              label="Timestamp"
+              value={webhookSummary?.timestamp ?? "unknown"}
+            />
+            <SummaryRow
+              label="Paths"
+              value={(webhookSummary?.pathCount ?? 0).toLocaleString()}
+            />
           </CardContent>
         </Card>
 
@@ -266,7 +394,9 @@ export function DeveloperWorkspace() {
               <ListTreeIcon className="size-4" />
               Path list
             </CardTitle>
-            <Badge variant="secondary">{pathList.length.toLocaleString()} paths</Badge>
+            <Badge variant="secondary">
+              {pathList.length.toLocaleString()} paths
+            </Badge>
           </CardHeader>
           <CardContent>
             <div className="max-h-96 overflow-auto rounded-md border">
@@ -282,10 +412,14 @@ export function DeveloperWorkspace() {
                 <TableBody>
                   {pathList.slice(0, 200).map((item) => (
                     <TableRow key={item.path}>
-                      <TableCell className="font-mono text-xs">{item.path}</TableCell>
+                      <TableCell className="font-mono text-xs">
+                        {item.path}
+                      </TableCell>
                       <TableCell>{item.type}</TableCell>
                       <TableCell>{item.occurrences.toLocaleString()}</TableCell>
-                      <TableCell className="font-mono text-xs">{item.example}</TableCell>
+                      <TableCell className="font-mono text-xs">
+                        {item.example}
+                      </TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
@@ -318,7 +452,11 @@ function OutputCard({
             <ClipboardIcon data-icon="inline-start" />
             Copy
           </Button>
-          <Button variant="outline" title={`Download ${title}`} onClick={onDownload}>
+          <Button
+            variant="outline"
+            title={`Download ${title}`}
+            onClick={onDownload}
+          >
             <DownloadIcon data-icon="inline-start" />
             Download
           </Button>
@@ -328,6 +466,7 @@ function OutputCard({
         <JsonCodeEditor
           aria-label={title}
           value={value}
+          readOnly
           onChange={() => undefined}
           onContextCopy={() => undefined}
         />

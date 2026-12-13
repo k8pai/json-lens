@@ -23,6 +23,7 @@ import {
   EyeOffIcon,
   FilterIcon,
   GripHorizontalIcon,
+  MoreHorizontalIcon,
   SearchIcon,
   Table2Icon,
   XIcon,
@@ -40,14 +41,39 @@ import {
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty"
 import { Input } from "@/components/ui/input"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { TableBody, TableCell, TableHead, TableRow } from "@/components/ui/table"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
+import {
+  TableBody,
+  TableCell,
+  TableHead,
+  TableRow,
+} from "@/components/ui/table"
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet"
 import { Textarea } from "@/components/ui/textarea"
 import {
   compareValues,
@@ -100,10 +126,12 @@ const MIN_COLUMN_WIDTH = 120
 const MAX_COLUMN_WIDTH = 720
 const ESTIMATED_ROW_HEIGHT = 52
 const VIRTUAL_ROW_OVERSCAN = 10
-const HEADER_STRIP_CLASS = "sticky top-0 z-50 border-b bg-muted/95 backdrop-blur"
+const HEADER_STRIP_CLASS =
+  "sticky top-0 z-50 border-b bg-muted/95 backdrop-blur"
 const TABLE_SCROLL_CLASS =
   "relative isolate cursor-grab overflow-auto bg-card outline-none active:cursor-grabbing focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-const GRID_TABLE_CLASS = "w-full table-fixed border-collapse caption-bottom text-sm"
+const GRID_TABLE_CLASS =
+  "w-full table-fixed border-collapse caption-bottom text-sm"
 const VALUE_CELL_CLASS = "overflow-hidden border-r px-2 align-top"
 // Stored widths remain the overflow baseline; the 100% minimum lets fixed-layout
 // tables distribute unused workspace width across a small visible column set.
@@ -126,14 +154,27 @@ export function TableWorkspace() {
   const [subTableColumn, setSubTableColumn] = useState("")
   const [subTableParentColumn, setSubTableParentColumn] = useState("")
   const [draggedColumn, setDraggedColumn] = useState<string | null>(null)
-  const [selectedRowId, setSelectedRowId] = useState<number | null>(null)
-  const selectedRow = lens.filteredRows.find((row) => row.id === selectedRowId) ?? null
+  const [selection, setSelection] = useState<{
+    id: number
+    input: string
+  } | null>(null)
+  const [rowSheetOpen, setRowSheetOpen] = useState(false)
+  const selectedRowId =
+    selection?.input === lens.jsonInput ? selection.id : null
+  const selectedRow = lens.isSourceCurrent
+    ? (lens.filteredRows.find((row) => row.id === selectedRowId) ?? null)
+    : null
   const effectiveSubTableColumn =
-    subTableColumn && lens.arrayColumnCandidates.some((candidate) => candidate.column === subTableColumn)
+    subTableColumn &&
+    lens.arrayColumnCandidates.some(
+      (candidate) => candidate.column === subTableColumn
+    )
       ? subTableColumn
-      : lens.arrayColumnCandidates[0]?.column ?? ""
+      : (lens.arrayColumnCandidates[0]?.column ?? "")
   const preferredParentColumn =
-    lens.columns.find((column) => /(^id$|\.id$|key|_id$)/i.test(column)) ?? lens.columns[0] ?? ""
+    lens.columns.find((column) => /(^id$|\.id$|key|_id$)/i.test(column)) ??
+    lens.columns[0] ??
+    ""
   const effectiveSubTableParentColumn =
     subTableParentColumn && lens.columns.includes(subTableParentColumn)
       ? subTableParentColumn
@@ -160,18 +201,35 @@ export function TableWorkspace() {
       ),
     [lens.rows, effectiveSubTableColumn, effectiveSubTableParentColumn]
   )
-  const subTableColumns = useMemo(() => getColumns(subTableRows), [subTableRows])
+  const subTableColumns = useMemo(
+    () => getColumns(subTableRows),
+    [subTableRows]
+  )
 
   async function copyVisibleTable() {
-    await copyText(rowsToCsv(lens.filteredRows, lens.visibleColumns))
-    lens.notify("Visible table copied as CSV.")
+    try {
+      await copyText(rowsToCsv(lens.filteredRows, lens.visibleColumns))
+      lens.notify("Filtered CSV copied.", { tone: "success" })
+    } catch {
+      lens.notify("Could not copy CSV. Try downloading it instead.", {
+        tone: "error",
+      })
+    }
   }
 
   async function copySelectedRow() {
     if (!selectedRow) return
 
-    await copyText(stringifyPretty(selectedRow.original, lens.indentationWidth))
-    lens.notify(`Row ${selectedRow.id.toLocaleString()} copied as JSON.`)
+    try {
+      await copyText(
+        stringifyPretty(selectedRow.original, lens.indentationWidth)
+      )
+      lens.notify("Row JSON copied.", { tone: "success" })
+    } catch {
+      lens.notify("Could not copy this row. Try downloading it instead.", {
+        tone: "error",
+      })
+    }
   }
 
   function exportVisibleTable() {
@@ -180,7 +238,7 @@ export function TableWorkspace() {
       rowsToCsv(lens.filteredRows, lens.visibleColumns),
       "text/csv"
     )
-    lens.notify("Visible table exported as CSV.")
+    lens.notify("Filtered CSV prepared for download.", { tone: "success" })
   }
 
   function exportSelectedRow() {
@@ -191,10 +249,13 @@ export function TableWorkspace() {
       stringifyPretty(selectedRow.original, lens.indentationWidth),
       "application/json"
     )
-    lens.notify(`Row ${selectedRow.id.toLocaleString()} exported as JSON.`)
+    lens.notify("Row JSON prepared for download.", { tone: "success" })
   }
 
-  function syncScroll(source: HTMLDivElement, ...targets: Array<HTMLDivElement | null>) {
+  function syncScroll(
+    source: HTMLDivElement,
+    ...targets: Array<HTMLDivElement | null>
+  ) {
     for (const target of targets) {
       if (target && target.scrollLeft !== source.scrollLeft) {
         target.scrollLeft = source.scrollLeft
@@ -212,8 +273,10 @@ export function TableWorkspace() {
 
     function move(pointerEvent: globalThis.MouseEvent) {
       dragTarget.scrollLeft = startScrollLeft - (pointerEvent.pageX - startX)
-      if (topScrollRef.current) topScrollRef.current.scrollLeft = dragTarget.scrollLeft
-      if (headerScrollRef.current) headerScrollRef.current.scrollLeft = dragTarget.scrollLeft
+      if (topScrollRef.current)
+        topScrollRef.current.scrollLeft = dragTarget.scrollLeft
+      if (headerScrollRef.current)
+        headerScrollRef.current.scrollLeft = dragTarget.scrollLeft
     }
 
     function stop() {
@@ -230,71 +293,87 @@ export function TableWorkspace() {
   }
 
   return (
-    <section className="min-w-0 space-y-4">
-      <JsonSetupPanel />
-
-      <Card>
-        <CardContent className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
-          <label className="block flex-1 text-sm font-medium">
-            Search all data
-            <div className="relative mt-2">
-              <SearchIcon className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                className="pl-8"
-                placeholder="Try active, Austin, or 1001"
-                value={lens.globalSearch}
-                onChange={(event) => lens.setGlobalSearch(event.target.value)}
-              />
-            </div>
+    <section className="lens-table-workspace min-w-0 space-y-4">
+      <div className="table-toolbar">
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="relative min-w-40 flex-1 sm:max-w-72">
+            <span className="sr-only">Search all data</span>
+            <SearchIcon className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              className="h-8 pl-8 text-xs"
+              placeholder="Filter rows…"
+              value={lens.globalSearch}
+              onChange={(event) => lens.setGlobalSearch(event.target.value)}
+            />
           </label>
-          <div className="flex flex-wrap items-center gap-2 text-sm">
-            <ColumnVisibilityDropdown />
-            <Badge variant="secondary">
-              {lens.filteredRows.length.toLocaleString()} of {lens.rows.length.toLocaleString()} rows
-            </Badge>
-            {selectedRow ? (
-              <Badge
-                variant="outline"
-                className="max-w-72 truncate font-mono"
-                title={selectedRow.sourcePath}
-              >
-                {selectedRow.sourcePath}
-              </Badge>
-            ) : null}
+          <ColumnVisibilityDropdown />
+          <span className="px-2 text-xs tabular-nums text-muted-foreground">
+            {lens.filteredRows.length.toLocaleString()} of{" "}
+            {lens.rows.length.toLocaleString()} rows
+          </span>
+          <div className="ml-auto flex items-center gap-2">
             <Button
               variant="outline"
-              title="Export the visible table as CSV"
+              title="Export the filtered table as CSV"
+              disabled={!lens.isSourceCurrent || !!lens.parseResult.error}
               onClick={exportVisibleTable}
             >
-              <DownloadIcon data-icon="inline-start" />
-              Export CSV
+              <DownloadIcon />
+              Export filtered
             </Button>
-            <Button variant="outline" title="Copy the visible table as CSV" onClick={copyVisibleTable}>
-              <ClipboardIcon data-icon="inline-start" />
-              Copy CSV
-            </Button>
-            <Button
-              variant="outline"
-              title="Copy the selected source row as JSON"
-              disabled={!selectedRow}
-              onClick={copySelectedRow}
-            >
-              <ClipboardIcon data-icon="inline-start" />
-              Copy Row
-            </Button>
-            <Button
-              variant="outline"
-              title="Export the selected source row as JSON"
-              disabled={!selectedRow}
-              onClick={exportSelectedRow}
-            >
-              <DownloadIcon data-icon="inline-start" />
-              Export Row
-            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="More table actions"
+                  title="More table actions"
+                >
+                  <MoreHorizontalIcon />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuLabel>Table actions</DropdownMenuLabel>
+                <DropdownMenuItem
+                  disabled={!lens.isSourceCurrent || !!lens.parseResult.error}
+                  onSelect={() => {
+                    void copyVisibleTable()
+                  }}
+                >
+                  <ClipboardIcon />
+                  Copy filtered CSV
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  disabled={!selectedRow}
+                  onSelect={() => {
+                    setRowSheetOpen(true)
+                  }}
+                >
+                  <EyeIcon />
+                  Inspect selected row
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  disabled={!selectedRow}
+                  onSelect={() => {
+                    void copySelectedRow()
+                  }}
+                >
+                  <ClipboardIcon />
+                  Copy selected row
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  disabled={!selectedRow}
+                  onSelect={exportSelectedRow}
+                >
+                  <DownloadIcon />
+                  Export selected row
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
-        </CardContent>
+        </div>
         {activeColumnFilters.length ? (
-          <CardContent className="flex flex-wrap gap-2 border-t pt-3">
+          <div className="mt-3 flex flex-wrap gap-2">
             {activeColumnFilters.map(([column, value]) => (
               <Button
                 key={column}
@@ -308,16 +387,39 @@ export function TableWorkspace() {
                 <XIcon data-icon="inline-end" />
               </Button>
             ))}
-          </CardContent>
+          </div>
         ) : null}
-      </Card>
+      </div>
 
-      <ColumnSummaryPanel />
-
-      <Card>
+      <details className="rounded-md border bg-card">
+        <summary className="flex cursor-pointer items-center gap-2 px-3 py-2 text-xs text-muted-foreground">
+          <FilterIcon className="size-3.5" />
+          Row source & table settings{" "}
+          <span className="ml-auto hidden font-mono text-[11px] sm:inline">
+            {lens.rowSourceConfig.nestedPath || lens.rowSourceConfig.mode}
+          </span>
+        </summary>
+        <div className="border-t p-3">
+          <JsonSetupPanel />
+        </div>
+      </details>
+      {(!lens.isSourceCurrent || lens.isProcessing) && (
+        <p role="status" className="text-xs text-muted-foreground">
+          Updating rows for the current source…
+        </p>
+      )}
+      {lens.isSourceCurrent && lens.parseResult.error && (
+        <div
+          role="alert"
+          className="rounded-md border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive"
+        >
+          Cannot render table. {lens.parseResult.error}
+        </div>
+      )}
+      <Card className="overflow-hidden p-0">
         <CardContent className="p-0">
           <div className="border-b bg-muted/30 px-4 py-2">
-            <div className="mb-1 flex items-center gap-2 text-xs text-muted-foreground">
+            <div className="sr-only">
               <GripHorizontalIcon className="size-3.5" />
               Drag the x-axis or the table to move sideways
             </div>
@@ -345,7 +447,10 @@ export function TableWorkspace() {
             <div ref={headerScrollRef} className="overflow-hidden">
               <table
                 className={GRID_TABLE_CLASS}
-                style={{ width: tableWidth, minWidth: FILL_WORKSPACE_MIN_WIDTH }}
+                style={{
+                  width: tableWidth,
+                  minWidth: FILL_WORKSPACE_MIN_WIDTH,
+                }}
               >
                 <ColumnSizing
                   columns={lens.visibleColumns}
@@ -376,7 +481,7 @@ export function TableWorkspace() {
           <div
             ref={tableScrollRef}
             aria-label="JSON data table"
-            className={`${TABLE_SCROLL_CLASS} max-h-[64vh]`}
+            className={`${TABLE_SCROLL_CLASS} min-h-64 max-h-[64vh]`}
             role="region"
             tabIndex={0}
             onMouseDown={startDragScroll}
@@ -400,7 +505,9 @@ export function TableWorkspace() {
               <TableBody>
                 {lens.pagedRows.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={Math.max(1, lens.visibleColumns.length)}>
+                    <TableCell
+                      colSpan={Math.max(1, lens.visibleColumns.length)}
+                    >
                       <Empty className="border-0">
                         <EmptyHeader>
                           <EmptyMedia variant="icon">
@@ -408,7 +515,8 @@ export function TableWorkspace() {
                           </EmptyMedia>
                           <EmptyTitle>No matching rows</EmptyTitle>
                           <EmptyDescription>
-                            Adjust the search or column filters to bring data back.
+                            Adjust the search or column filters to bring data
+                            back.
                           </EmptyDescription>
                         </EmptyHeader>
                       </Empty>
@@ -425,31 +533,63 @@ export function TableWorkspace() {
                         />
                       </TableRow>
                     ) : null}
-                    {lens.pagedRows.slice(parentVirtualRows.start, parentVirtualRows.end).map((row) => (
-                    <TableRow
-                      key={row.id}
-                      className={
-                        selectedRowId === row.id
-                          ? "bg-primary/10"
-                          : "cursor-pointer hover:bg-muted/50"
-                      }
-                      title={`Select source row ${row.sourcePath}`}
-                      onClick={() => setSelectedRowId(row.id)}
-                    >
-                      {lens.visibleColumns.map((column) => (
-                        <TableCell
-                          key={column}
-                          className={VALUE_CELL_CLASS}
-                          style={{
-                            width: getColumnWidth(lens.columnWidths, column),
-                            minWidth: getColumnWidth(lens.columnWidths, column),
+                    {lens.pagedRows
+                      .slice(parentVirtualRows.start, parentVirtualRows.end)
+                      .map((row) => (
+                        <TableRow
+                          key={row.id}
+                          className={
+                            selectedRowId === row.id
+                              ? "bg-primary/10"
+                              : "cursor-pointer hover:bg-muted/50"
+                          }
+                          title={`Select source row ${row.sourcePath}`}
+                          tabIndex={0}
+                          aria-selected={selectedRowId === row.id}
+                          onKeyDown={(event) => {
+                            if (
+                              event.target === event.currentTarget &&
+                              (event.key === "Enter" || event.key === " ")
+                            ) {
+                              event.preventDefault()
+                              setSelection({
+                                id: row.id,
+                                input: lens.jsonInput,
+                              })
+                              setRowSheetOpen(true)
+                            }
+                          }}
+                          onClick={(event) => {
+                            if (
+                              (event.target as HTMLElement).closest(
+                                "button,a,input,summary"
+                              )
+                            )
+                              return
+                            setSelection({ id: row.id, input: lens.jsonInput })
+                            setRowSheetOpen(true)
                           }}
                         >
-                          <JsonValueCell value={row.flat[column]} />
-                        </TableCell>
+                          {lens.visibleColumns.map((column) => (
+                            <TableCell
+                              key={column}
+                              className={VALUE_CELL_CLASS}
+                              style={{
+                                width: getColumnWidth(
+                                  lens.columnWidths,
+                                  column
+                                ),
+                                minWidth: getColumnWidth(
+                                  lens.columnWidths,
+                                  column
+                                ),
+                              }}
+                            >
+                              <JsonValueCell value={row.flat[column]} />
+                            </TableCell>
+                          ))}
+                        </TableRow>
                       ))}
-                    </TableRow>
-                    ))}
                     {parentVirtualRows.bottomPadding ? (
                       <TableRow aria-hidden="true">
                         <TableCell
@@ -469,7 +609,10 @@ export function TableWorkspace() {
               <Button
                 variant="outline"
                 title="Previous page"
-                onClick={() => lens.setPage((current) => Math.max(1, current - 1))}
+                disabled={lens.currentPage === 1}
+                onClick={() =>
+                  lens.setPage((current) => Math.max(1, current - 1))
+                }
               >
                 <ArrowLeftIcon data-icon="inline-start" />
                 Previous
@@ -477,8 +620,11 @@ export function TableWorkspace() {
               <Button
                 variant="outline"
                 title="Next page"
+                disabled={lens.currentPage >= lens.totalPages}
                 onClick={() =>
-                  lens.setPage((current) => Math.min(lens.totalPages, current + 1))
+                  lens.setPage((current) =>
+                    Math.min(lens.totalPages, current + 1)
+                  )
                 }
               >
                 Next
@@ -491,7 +637,10 @@ export function TableWorkspace() {
 
             <label className="flex items-center gap-2 text-muted-foreground">
               Rows per page
-              <Select value={String(lens.pageSize)} onValueChange={(value) => lens.setPageSize(Number(value))}>
+              <Select
+                value={String(lens.pageSize)}
+                onValueChange={(value) => lens.setPageSize(Number(value))}
+              >
                 <SelectTrigger size="sm">
                   <SelectValue />
                 </SelectTrigger>
@@ -508,64 +657,119 @@ export function TableWorkspace() {
         </CardContent>
       </Card>
 
-      {lens.arrayColumnCandidates.length ? (
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Table2Icon className="size-4" />
-              Sub table from array column
-            </CardTitle>
-            <CardDescription>
-              Pick an array-valued column and the parent identifier that links each child row back.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] lg:items-end">
-            <label className="grid gap-2 text-sm font-medium">
-              Array column
-              <Select value={effectiveSubTableColumn} onValueChange={setSubTableColumn}>
-                <SelectTrigger>
-                  <SelectValue placeholder="Choose an array column" />
-                </SelectTrigger>
-                <SelectContent>
-                  {lens.arrayColumnCandidates.map((candidate) => (
-                    <SelectItem key={candidate.column} value={candidate.column}>
-                      {candidate.column} ({candidate.rowsWithArrays} rows)
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </label>
-            <label className="grid gap-2 text-sm font-medium">
-              Parent ID column
-              <Select value={effectiveSubTableParentColumn} onValueChange={setSubTableParentColumn}>
-                <SelectTrigger>
-                  <SelectValue placeholder="Choose a parent identifier" />
-                </SelectTrigger>
-                <SelectContent>
-                  {lens.columns.map((column) => (
-                    <SelectItem key={column} value={column}>
-                      {column}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </label>
-            <Badge variant="secondary" className="h-9 justify-center">
-              {subTableRows.length.toLocaleString()} child rows
-            </Badge>
-          </CardContent>
-        </Card>
-      ) : null}
+      <details className="rounded-md border bg-card">
+        <summary className="cursor-pointer px-4 py-2 text-xs font-medium">
+          Column summaries
+        </summary>
+        <div className="border-t p-3">
+          <ColumnSummaryPanel />
+        </div>
+      </details>
+      <details className="rounded-md border bg-card">
+        <summary className="cursor-pointer px-4 py-2 text-xs font-medium">
+          Nested array tables
+        </summary>
+        <div className="space-y-4 border-t p-3">
+          {lens.arrayColumnCandidates.length ? (
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  <Table2Icon className="size-4" />
+                  Sub table from array column
+                </CardTitle>
+                <CardDescription>
+                  Pick an array-valued column and the parent identifier that
+                  links each child row back.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] lg:items-end">
+                <label className="grid gap-2 text-sm font-medium">
+                  Array column
+                  <Select
+                    value={effectiveSubTableColumn}
+                    onValueChange={setSubTableColumn}
+                  >
+                    <SelectTrigger>
+                      <SelectValue placeholder="Choose an array column" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {lens.arrayColumnCandidates.map((candidate) => (
+                        <SelectItem
+                          key={candidate.column}
+                          value={candidate.column}
+                        >
+                          {candidate.column} ({candidate.rowsWithArrays} rows)
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </label>
+                <label className="grid gap-2 text-sm font-medium">
+                  Parent ID column
+                  <Select
+                    value={effectiveSubTableParentColumn}
+                    onValueChange={setSubTableParentColumn}
+                  >
+                    <SelectTrigger>
+                      <SelectValue placeholder="Choose a parent identifier" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {lens.columns.map((column) => (
+                        <SelectItem key={column} value={column}>
+                          {column}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </label>
+                <Badge variant="secondary" className="h-9 justify-center">
+                  {subTableRows.length.toLocaleString()} child rows
+                </Badge>
+              </CardContent>
+            </Card>
+          ) : null}
 
-      {effectiveSubTableColumn && subTableRows.length ? (
-        <LocalDataTable
-          title={`${effectiveSubTableColumn} sub table`}
-          description={`Each row includes ${effectiveSubTableParentColumn || "parentRow"} to identify its parent table row.`}
-          rows={subTableRows}
-          columns={subTableColumns}
-          copyToast={(message) => lens.notify(message)}
-        />
-      ) : null}
+          {effectiveSubTableColumn && subTableRows.length ? (
+            <LocalDataTable
+              title={`${effectiveSubTableColumn} sub table`}
+              description={`Each row includes ${effectiveSubTableParentColumn || "parentRow"} to identify its parent table row.`}
+              rows={subTableRows}
+              columns={subTableColumns}
+              copyToast={(message) => lens.notify(message)}
+            />
+          ) : null}
+        </div>
+      </details>
+      <Sheet
+        open={rowSheetOpen && !!selectedRow}
+        onOpenChange={setRowSheetOpen}
+      >
+        <SheetContent className="w-full overflow-y-auto sm:max-w-lg">
+          <SheetHeader>
+            <SheetTitle>Row details</SheetTitle>
+            <SheetDescription>
+              {selectedRow?.sourcePath || "Selected source row"}
+            </SheetDescription>
+          </SheetHeader>
+          <div className="flex min-h-0 flex-1 flex-col gap-4 px-4 pb-4">
+            <pre className="min-h-48 flex-1 overflow-auto whitespace-pre-wrap rounded-md border bg-muted/30 p-3 font-mono text-xs leading-6">
+              {selectedRow
+                ? stringifyPretty(selectedRow.original, lens.indentationWidth)
+                : ""}
+            </pre>
+            <div className="flex gap-2">
+              <Button onClick={copySelectedRow}>
+                <ClipboardIcon />
+                Copy row JSON
+              </Button>
+              <Button variant="outline" onClick={exportSelectedRow}>
+                <DownloadIcon />
+                Download
+              </Button>
+            </div>
+          </div>
+        </SheetContent>
+      </Sheet>
     </section>
   )
 }
@@ -609,7 +813,9 @@ function ResizableColumnHead({
     const startWidth = width
 
     function move(pointerEvent: globalThis.MouseEvent) {
-      const nextWidth = clampColumnWidth(startWidth + pointerEvent.clientX - startX)
+      const nextWidth = clampColumnWidth(
+        startWidth + pointerEvent.clientX - startX
+      )
       onResize((current) => ({ ...current, [column]: nextWidth }))
     }
 
@@ -635,7 +841,8 @@ function ResizableColumnHead({
   }
 
   function reorderOnHover(event: DragEvent<HTMLTableCellElement>) {
-    const sourceColumn = event.dataTransfer.getData("text/plain") || draggedColumn
+    const sourceColumn =
+      event.dataTransfer.getData("text/plain") || draggedColumn
     if (!sourceColumn || sourceColumn === column) return
 
     event.preventDefault()
@@ -653,7 +860,10 @@ function ResizableColumnHead({
       : event.clientX < targetMiddle
     const reorderSignature = `${sourceColumn}:${column}:${sourceIndex}:${targetIndex}`
 
-    if (!crossedTargetMiddle || lastReorderSignatureRef.current === reorderSignature) {
+    if (
+      !crossedTargetMiddle ||
+      lastReorderSignatureRef.current === reorderSignature
+    ) {
       return
     }
 
@@ -676,8 +886,9 @@ function ResizableColumnHead({
     >
       <div
         draggable
-        className={`relative flex h-9 cursor-grab items-center rounded-md border bg-background py-0 pl-2 pr-10 transition-colors active:cursor-grabbing ${receivingDrop ? "border-primary/60 bg-primary/5" : ""
-          }`}
+        className={`relative flex h-9 cursor-grab items-center rounded-md border bg-background py-0 pl-2 pr-10 transition-colors active:cursor-grabbing ${
+          receivingDrop ? "border-primary/60 bg-primary/5" : ""
+        }`}
         title={`Drag ${column} to reorder`}
         onDragEnd={() => {
           lastReorderSignatureRef.current = null
@@ -756,7 +967,8 @@ function ColumnSummaryPanel() {
       <CardContent>
         {lens.deferredStats ? (
           <p className="rounded-md border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
-            Column summaries are deferred for this large dataset. Process the full dataset to compute complete table statistics.
+            Column summaries are deferred for this large dataset. Process the
+            full dataset to compute complete table statistics.
           </p>
         ) : visibleStats.length ? (
           <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
@@ -778,7 +990,8 @@ function ColumnSummaryPanel() {
                         {stat.uniqueCount.toLocaleString()} unique
                       </Badge>
                       <Badge variant="outline">
-                        {stat.emptyCount.toLocaleString()} empty ({emptyPercentage}%)
+                        {stat.emptyCount.toLocaleString()} empty (
+                        {emptyPercentage}%)
                       </Badge>
                     </div>
                   </div>
@@ -786,7 +999,10 @@ function ColumnSummaryPanel() {
                     {stat.values.slice(0, 4).map((value) => (
                       <div key={value.value} className="space-y-1">
                         <div className="flex items-center justify-between gap-2 text-xs">
-                          <span className="min-w-0 truncate" title={value.value}>
+                          <span
+                            className="min-w-0 truncate"
+                            title={value.value}
+                          >
                             {value.value}
                           </span>
                           <span className="shrink-0 text-muted-foreground">
@@ -880,7 +1096,10 @@ function getColumnWidth(widths: Record<string, number>, column: string) {
 }
 
 function clampColumnWidth(width: number) {
-  return Math.min(MAX_COLUMN_WIDTH, Math.max(MIN_COLUMN_WIDTH, Math.round(width)))
+  return Math.min(
+    MAX_COLUMN_WIDTH,
+    Math.max(MIN_COLUMN_WIDTH, Math.round(width))
+  )
 }
 
 function getOrderedColumns(columns: string[], columnOrder: string[]) {
@@ -912,7 +1131,11 @@ function JsonSetupPanel() {
 
   function changeMode(value: string) {
     const mode = value as RowSourceMode
-    if (mode === "nested-path" && !lens.rowSourceConfig.nestedPath && firstNestedPath) {
+    if (
+      mode === "nested-path" &&
+      !lens.rowSourceConfig.nestedPath &&
+      firstNestedPath
+    ) {
       lens.setNestedPath(firstNestedPath)
     }
     lens.setRowSourceMode(mode)
@@ -935,7 +1158,10 @@ function JsonSetupPanel() {
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="grid gap-2 text-sm font-medium">
               Rows come from
-              <Select value={lens.rowSourceConfig.mode} onValueChange={changeMode}>
+              <Select
+                value={lens.rowSourceConfig.mode}
+                onValueChange={changeMode}
+              >
                 <SelectTrigger>
                   <SelectValue />
                 </SelectTrigger>
@@ -972,7 +1198,9 @@ function JsonSetupPanel() {
             <div className="flex flex-col gap-2 rounded-lg border border-primary/20 bg-primary/5 p-3 text-sm sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <p className="font-medium">
-                  {lens.processFullDataset ? "Full dataset processing" : "Large-data preview mode"}
+                  {lens.processFullDataset
+                    ? "Full dataset processing"
+                    : "Large-data preview mode"}
                 </p>
                 <p className="text-muted-foreground">
                   {lens.processFullDataset
@@ -988,7 +1216,9 @@ function JsonSetupPanel() {
                     ? "Return to fast preview mode"
                     : "Process the full dataset"
                 }
-                onClick={() => lens.setProcessFullDataset((current) => !current)}
+                onClick={() =>
+                  lens.setProcessFullDataset((current) => !current)
+                }
               >
                 {lens.processFullDataset ? "Use Preview" : "Process Full"}
               </Button>
@@ -1003,30 +1233,42 @@ function JsonSetupPanel() {
               <p className="text-xs font-medium uppercase tracking-[0.14em] text-muted-foreground">
                 Detected shape
               </p>
-              <h2 className="mt-2 text-lg font-semibold">{lens.shapeSummary.rootType}</h2>
+              <h2 className="mt-2 text-lg font-semibold">
+                {lens.shapeSummary.rootType}
+              </h2>
             </div>
-            <Badge variant="secondary">{ROW_SOURCE_LABELS[lens.shapeSummary.recommendedMode]}</Badge>
+            <Badge variant="secondary">
+              {ROW_SOURCE_LABELS[lens.shapeSummary.recommendedMode]}
+            </Badge>
           </div>
-          <p className="mt-3 text-sm text-muted-foreground">{lens.shapeSummary.description}</p>
+          <p className="mt-3 text-sm text-muted-foreground">
+            {lens.shapeSummary.description}
+          </p>
           <div className="mt-4 grid gap-2 text-sm">
             <div className="flex items-center justify-between gap-3 rounded-md bg-background px-3 py-2">
               <span className="text-muted-foreground">Current row source</span>
-              <span className="font-medium">{ROW_SOURCE_LABELS[lens.rowSourceConfig.mode]}</span>
+              <span className="font-medium">
+                {ROW_SOURCE_LABELS[lens.rowSourceConfig.mode]}
+              </span>
             </div>
             <div className="flex items-center justify-between gap-3 rounded-md bg-background px-3 py-2">
               <span className="text-muted-foreground">Columns shown</span>
               <span className="font-medium">
-                {lens.columns.length.toLocaleString()} / {lens.allColumnCount.toLocaleString()}
+                {lens.columns.length.toLocaleString()} /{" "}
+                {lens.allColumnCount.toLocaleString()}
               </span>
             </div>
             <div className="flex items-center justify-between gap-3 rounded-md bg-background px-3 py-2">
               <span className="text-muted-foreground">Nested arrays</span>
-              <span className="font-medium">{lens.shapeSummary.candidateArrays.length}</span>
+              <span className="font-medium">
+                {lens.shapeSummary.candidateArrays.length}
+              </span>
             </div>
             <div className="flex items-center justify-between gap-3 rounded-md bg-background px-3 py-2">
               <span className="text-muted-foreground">Rows loaded</span>
               <span className="font-medium">
-                {lens.rows.length.toLocaleString()} / {lens.totalRows.toLocaleString()}
+                {lens.rows.length.toLocaleString()} /{" "}
+                {lens.totalRows.toLocaleString()}
               </span>
             </div>
           </div>
@@ -1034,11 +1276,16 @@ function JsonSetupPanel() {
             ...lens.shapeSummary.warnings,
             ...lens.processingWarnings,
             lens.columnLimitWarning,
-          ].filter(Boolean).map((warning) => (
-            <p key={warning} className="mt-3 rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-800 dark:text-amber-200">
-              {warning}
-            </p>
-          ))}
+          ]
+            .filter(Boolean)
+            .map((warning) => (
+              <p
+                key={warning}
+                className="mt-3 rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-800 dark:text-amber-200"
+              >
+                {warning}
+              </p>
+            ))}
         </div>
       </CardContent>
     </Card>
@@ -1047,7 +1294,9 @@ function JsonSetupPanel() {
 
 function ColumnVisibilityDropdown() {
   const lens = useJsonLens()
-  const [activeFilterColumn, setActiveFilterColumn] = useState<string | null>(null)
+  const [activeFilterColumn, setActiveFilterColumn] = useState<string | null>(
+    null
+  )
 
   return (
     <DropdownMenu>
@@ -1060,7 +1309,10 @@ function ColumnVisibilityDropdown() {
           </Badge>
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent className="max-h-[30rem] w-[min(34rem,calc(100vw-2rem))]" align="end">
+      <DropdownMenuContent
+        className="max-h-[30rem] w-[min(34rem,calc(100vw-2rem))]"
+        align="end"
+      >
         <DropdownMenuLabel>Columns, enum mode, and filters</DropdownMenuLabel>
         <DropdownMenuSeparator />
         <div className="grid gap-1 p-1">
@@ -1142,7 +1394,8 @@ function LocalDataTable({
   const tableWidth = useMemo(
     () =>
       controller.visibleColumns.reduce(
-        (total, column) => total + getColumnWidth(controller.columnWidths, column),
+        (total, column) =>
+          total + getColumnWidth(controller.columnWidths, column),
         0
       ),
     [controller.columnWidths, controller.visibleColumns]
@@ -1153,11 +1406,16 @@ function LocalDataTable({
   const subTableVirtualRows = useVirtualRows(controller.pagedRows.length)
 
   async function copyVisibleTable() {
-    await copyText(rowsToCsv(controller.filteredRows, controller.visibleColumns))
+    await copyText(
+      rowsToCsv(controller.filteredRows, controller.visibleColumns)
+    )
     copyToast("Sub table copied as CSV.")
   }
 
-  function syncScroll(source: HTMLDivElement, ...targets: Array<HTMLDivElement | null>) {
+  function syncScroll(
+    source: HTMLDivElement,
+    ...targets: Array<HTMLDivElement | null>
+  ) {
     for (const target of targets) {
       if (target && target.scrollLeft !== source.scrollLeft) {
         target.scrollLeft = source.scrollLeft
@@ -1175,8 +1433,10 @@ function LocalDataTable({
 
     function move(pointerEvent: globalThis.MouseEvent) {
       dragTarget.scrollLeft = startScrollLeft - (pointerEvent.pageX - startX)
-      if (topScrollRef.current) topScrollRef.current.scrollLeft = dragTarget.scrollLeft
-      if (headerScrollRef.current) headerScrollRef.current.scrollLeft = dragTarget.scrollLeft
+      if (topScrollRef.current)
+        topScrollRef.current.scrollLeft = dragTarget.scrollLeft
+      if (headerScrollRef.current)
+        headerScrollRef.current.scrollLeft = dragTarget.scrollLeft
     }
 
     function stop() {
@@ -1207,16 +1467,23 @@ function LocalDataTable({
               className="pl-8"
               placeholder="Search child rows"
               value={controller.globalSearch}
-              onChange={(event) => controller.setGlobalSearch(event.target.value)}
+              onChange={(event) =>
+                controller.setGlobalSearch(event.target.value)
+              }
             />
           </div>
         </label>
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <LocalColumnDropdown controller={controller} />
           <Badge variant="secondary">
-            {controller.filteredRows.length.toLocaleString()} of {rows.length.toLocaleString()} rows
+            {controller.filteredRows.length.toLocaleString()} of{" "}
+            {rows.length.toLocaleString()} rows
           </Badge>
-          <Button variant="outline" title="Copy the sub table as CSV" onClick={copyVisibleTable}>
+          <Button
+            variant="outline"
+            title="Copy the sub table as CSV"
+            onClick={copyVisibleTable}
+          >
             <ClipboardIcon data-icon="inline-start" />
             Copy CSV
           </Button>
@@ -1324,14 +1591,18 @@ function LocalDataTable({
             <TableBody>
               {controller.pagedRows.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={Math.max(1, controller.visibleColumns.length)}>
+                  <TableCell
+                    colSpan={Math.max(1, controller.visibleColumns.length)}
+                  >
                     <Empty className="border-0">
                       <EmptyHeader>
                         <EmptyMedia variant="icon">
                           <SearchIcon />
                         </EmptyMedia>
                         <EmptyTitle>No matching child rows</EmptyTitle>
-                        <EmptyDescription>Adjust sub-table search or filters.</EmptyDescription>
+                        <EmptyDescription>
+                          Adjust sub-table search or filters.
+                        </EmptyDescription>
                       </EmptyHeader>
                     </Empty>
                   </TableCell>
@@ -1347,22 +1618,30 @@ function LocalDataTable({
                       />
                     </TableRow>
                   ) : null}
-                  {controller.pagedRows.slice(subTableVirtualRows.start, subTableVirtualRows.end).map((row) => (
-                  <TableRow key={row.id}>
-                    {controller.visibleColumns.map((column) => (
-                      <TableCell
-                        key={column}
-                        className={VALUE_CELL_CLASS}
-                        style={{
-                          width: getColumnWidth(controller.columnWidths, column),
-                          minWidth: getColumnWidth(controller.columnWidths, column),
-                        }}
-                      >
-                        <JsonValueCell value={row.flat[column]} />
-                      </TableCell>
+                  {controller.pagedRows
+                    .slice(subTableVirtualRows.start, subTableVirtualRows.end)
+                    .map((row) => (
+                      <TableRow key={row.id}>
+                        {controller.visibleColumns.map((column) => (
+                          <TableCell
+                            key={column}
+                            className={VALUE_CELL_CLASS}
+                            style={{
+                              width: getColumnWidth(
+                                controller.columnWidths,
+                                column
+                              ),
+                              minWidth: getColumnWidth(
+                                controller.columnWidths,
+                                column
+                              ),
+                            }}
+                          >
+                            <JsonValueCell value={row.flat[column]} />
+                          </TableCell>
+                        ))}
+                      </TableRow>
                     ))}
-                  </TableRow>
-                  ))}
                   {subTableVirtualRows.bottomPadding ? (
                     <TableRow aria-hidden="true">
                       <TableCell
@@ -1382,7 +1661,9 @@ function LocalDataTable({
             <Button
               variant="outline"
               title="Previous sub-table page"
-              onClick={() => controller.setPage((current) => Math.max(1, current - 1))}
+              onClick={() =>
+                controller.setPage((current) => Math.max(1, current - 1))
+              }
             >
               <ArrowLeftIcon data-icon="inline-start" />
               Previous
@@ -1391,7 +1672,9 @@ function LocalDataTable({
               variant="outline"
               title="Next sub-table page"
               onClick={() =>
-                controller.setPage((current) => Math.min(controller.totalPages, current + 1))
+                controller.setPage((current) =>
+                  Math.min(controller.totalPages, current + 1)
+                )
               }
             >
               Next
@@ -1404,7 +1687,10 @@ function LocalDataTable({
 
           <label className="flex items-center gap-2 text-muted-foreground">
             Rows per page
-            <Select value={String(controller.pageSize)} onValueChange={(value) => controller.setPageSize(Number(value))}>
+            <Select
+              value={String(controller.pageSize)}
+              onValueChange={(value) => controller.setPageSize(Number(value))}
+            >
               <SelectTrigger size="sm">
                 <SelectValue />
               </SelectTrigger>
@@ -1424,12 +1710,17 @@ function LocalDataTable({
 }
 
 function LocalColumnDropdown({ controller }: { controller: TableController }) {
-  const [activeFilterColumn, setActiveFilterColumn] = useState<string | null>(null)
+  const [activeFilterColumn, setActiveFilterColumn] = useState<string | null>(
+    null
+  )
 
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="outline" title="Choose which sub-table columns are visible">
+        <Button
+          variant="outline"
+          title="Choose which sub-table columns are visible"
+        >
           <Columns3Icon data-icon="inline-start" />
           Columns
           <Badge variant="secondary" className="ml-1">
@@ -1437,7 +1728,10 @@ function LocalColumnDropdown({ controller }: { controller: TableController }) {
           </Badge>
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent className="max-h-[30rem] w-[min(34rem,calc(100vw-2rem))]" align="end">
+      <DropdownMenuContent
+        className="max-h-[30rem] w-[min(34rem,calc(100vw-2rem))]"
+        align="end"
+      >
         <DropdownMenuLabel>Columns, enum mode, and filters</DropdownMenuLabel>
         <DropdownMenuSeparator />
         <div className="grid gap-1 p-1">
@@ -1583,7 +1877,10 @@ function FieldControl({
   )
 }
 
-function useLocalTableController(rows: FlatRow[], columns: string[]): TableController {
+function useLocalTableController(
+  rows: FlatRow[],
+  columns: string[]
+): TableController {
   const [globalSearch, setGlobalSearchValue] = useState("")
   const [columnFilters, setColumnFilters] = useState<Record<string, string>>({})
   const [hiddenColumns, setHiddenColumns] = useState<Set<string>>(new Set())
@@ -1593,12 +1890,17 @@ function useLocalTableController(rows: FlatRow[], columns: string[]): TableContr
   const [sortState, setSortState] = useState<SortState>(null)
   const [page, setPage] = useState(1)
   const [pageSize, setPageSizeValue] = useState(25)
-  const columnValueOptions = useMemo(() => getColumnValueOptions(rows, columns), [rows, columns])
+  const columnValueOptions = useMemo(
+    () => getColumnValueOptions(rows, columns),
+    [rows, columns]
+  )
   const orderedColumns = useMemo(
     () => getOrderedColumns(columns, columnOrder),
     [columnOrder, columns]
   )
-  const visibleColumns = orderedColumns.filter((column) => !hiddenColumns.has(column))
+  const visibleColumns = orderedColumns.filter(
+    (column) => !hiddenColumns.has(column)
+  )
 
   const filteredRows = useMemo(() => {
     const search = globalSearch.trim().toLowerCase()
@@ -1609,21 +1911,30 @@ function useLocalTableController(rows: FlatRow[], columns: string[]): TableContr
       )
       const globalMatch =
         !search || values.some((value) => value.includes(search))
-      const columnMatch = Object.entries(columnFilters).every(([column, filter]) => {
-        if (!columns.includes(column)) return true
-        const needle = filter.trim().toLowerCase()
-        if (!needle) return true
+      const columnMatch = Object.entries(columnFilters).every(
+        ([column, filter]) => {
+          if (!columns.includes(column)) return true
+          const needle = filter.trim().toLowerCase()
+          if (!needle) return true
 
-        const haystack = (displayValue(row.flat[column]) || "(blank)").toLowerCase()
-        return enumColumns.has(column) ? haystack === needle : haystack.includes(needle)
-      })
+          const haystack = (
+            displayValue(row.flat[column]) || "(blank)"
+          ).toLowerCase()
+          return enumColumns.has(column)
+            ? haystack === needle
+            : haystack.includes(needle)
+        }
+      )
 
       return globalMatch && columnMatch
     })
 
     if (sortState) {
       nextRows = [...nextRows].sort((a, b) => {
-        const result = compareValues(a.flat[sortState.column], b.flat[sortState.column])
+        const result = compareValues(
+          a.flat[sortState.column],
+          b.flat[sortState.column]
+        )
         return sortState.direction === "asc" ? result : result * -1
       })
     }
@@ -1633,7 +1944,10 @@ function useLocalTableController(rows: FlatRow[], columns: string[]): TableContr
 
   const totalPages = Math.max(1, Math.ceil(filteredRows.length / pageSize))
   const currentPage = Math.min(page, totalPages)
-  const pagedRows = filteredRows.slice((currentPage - 1) * pageSize, currentPage * pageSize)
+  const pagedRows = filteredRows.slice(
+    (currentPage - 1) * pageSize,
+    currentPage * pageSize
+  )
 
   function setGlobalSearch(value: string) {
     setGlobalSearchValue(value)
@@ -1661,7 +1975,8 @@ function useLocalTableController(rows: FlatRow[], columns: string[]): TableContr
 
   function toggleSort(column: string) {
     setSortState((current) => {
-      if (!current || current.column !== column) return { column, direction: "asc" }
+      if (!current || current.column !== column)
+        return { column, direction: "asc" }
       if (current.direction === "asc") return { column, direction: "desc" }
       return null
     })
@@ -1672,7 +1987,11 @@ function useLocalTableController(rows: FlatRow[], columns: string[]): TableContr
     if (sourceColumn === targetColumn) return
 
     setColumnOrder((current) =>
-      reorderColumns(getOrderedColumns(columns, current), sourceColumn, targetColumn)
+      reorderColumns(
+        getOrderedColumns(columns, current),
+        sourceColumn,
+        targetColumn
+      )
     )
   }
 
@@ -1718,7 +2037,9 @@ function buildSubTableRows(
     if (!Array.isArray(items)) return
 
     items.forEach((item, itemIndex) => {
-      const parentId = parentIdColumn ? parentRow.flat[parentIdColumn] : parentRow.id
+      const parentId = parentIdColumn
+        ? parentRow.flat[parentIdColumn]
+        : parentRow.id
       const parentKey = parentIdColumn || "parentRow"
       const childFlat = isRecord(item) ? flattenValue(item) : { value: item }
 

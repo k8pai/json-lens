@@ -3,9 +3,10 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands"
 import { json } from "@codemirror/lang-json"
+import { tags } from "@lezer/highlight"
 import {
   bracketMatching,
-  defaultHighlightStyle,
+  HighlightStyle,
   indentOnInput,
   syntaxHighlighting,
 } from "@codemirror/language"
@@ -343,7 +344,13 @@ function createEditorExtensions({
     indentOnInput(),
     bracketMatching(),
     json(),
-    syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
+    syntaxHighlighting(HighlightStyle.define([
+      { tag: tags.propertyName, color: "var(--syntax-key)" },
+      { tag: tags.string, color: "var(--syntax-string)" },
+      { tag: tags.number, color: "var(--syntax-number)" },
+      { tag: [tags.bool, tags.null], color: "var(--syntax-boolean)" },
+      { tag: tags.punctuation, color: "var(--muted-foreground)" },
+    ])),
     keymap.of([...defaultKeymap, ...historyKeymap]),
     EditorState.tabSize.of(2),
     EditorView.lineWrapping,
@@ -357,12 +364,12 @@ function createEditorExtensions({
     EditorView.theme({
       "&": {
         height: "100%",
-        fontSize: "0.875rem",
+        fontSize: "13px",
       },
       ".cm-scroller": {
         fontFamily:
-          "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
-        lineHeight: "1.5rem",
+          "var(--font-mono), ui-monospace, monospace",
+        lineHeight: "21px",
       },
       ".cm-content": {
         minHeight: "100%",

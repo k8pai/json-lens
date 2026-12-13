@@ -1,57 +1,82 @@
 "use client"
 
-import { ClipboardIcon, DownloadIcon, FileCode2Icon } from "lucide-react"
-
+import { useMemo, useState } from "react"
+import { ClipboardIcon, DownloadIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { copyText, downloadText } from "@/lib/json-lens"
-
+import { Input } from "@/components/ui/input"
+import { copyText, downloadText, generateTypes } from "@/lib/json-lens"
+import { readOperationSource } from "@/lib/json-operation-source"
+import { WorkbenchSplit } from "./workbench-split"
 import { useJsonLens } from "./json-lens-provider"
+import { EditorPane } from "./editor-pane"
 
 export function TypeScriptWorkspace() {
   const lens = useJsonLens()
-
+  const [rootName, setRootName] = useState("Root")
+  const source = useMemo(
+    () => readOperationSource(lens.jsonInput),
+    [lens.jsonInput]
+  )
+  const output = useMemo(
+    () => (source.ok ? generateTypes(source.value, rootName || "Root") : ""),
+    [source, rootName]
+  )
   return (
-    <section className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_280px]">
-      <pre className="min-h-[65vh] overflow-auto rounded-xl border bg-zinc-950 p-4 text-sm leading-6 text-zinc-50">
-        {lens.typeScript || "Valid JSON will generate TypeScript here."}
-      </pre>
-
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <FileCode2Icon className="size-4" />
-            TypeScript
-          </CardTitle>
-          <CardDescription>
-            {lens.deferredStats
-              ? "Generation is deferred in large-data preview mode."
-              : "Generate interfaces and type aliases from the current JSON shape."}
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="grid gap-2">
+    <section className="workbench">
+      <div className="workbench-toolbar">
+        <label className="flex items-center gap-2 text-xs text-muted-foreground">
+          Root name
+          <Input
+            aria-label="Root type name"
+            className="h-7 w-36 font-mono text-xs"
+            value={rootName}
+            onChange={(event) => setRootName(event.target.value)}
+          />
+        </label>
+        <div className="ml-auto flex gap-2">
           <Button
-            title="Copy generated TypeScript"
-            disabled={!lens.typeScript}
+            variant="outline"
+            disabled={!output}
             onClick={async () => {
-              await copyText(lens.typeScript)
+              await copyText(output)
               lens.notify("TypeScript copied.")
             }}
           >
-            <ClipboardIcon data-icon="inline-start" />
-            Copy types
+            <ClipboardIcon />
+            Copy TypeScript
           </Button>
           <Button
             variant="outline"
-            title="Download generated TypeScript"
-            disabled={!lens.typeScript}
-            onClick={() => downloadText("json-lens-types.ts", lens.typeScript, "text/typescript")}
+            disabled={!output}
+            onClick={() =>
+              downloadText("json-lens-types.ts", output, "text/typescript")
+            }
           >
-            <DownloadIcon data-icon="inline-start" />
+            <DownloadIcon />
             Download .ts
           </Button>
-        </CardContent>
-      </Card>
+        </div>
+      </div>
+      {!source.ok && (
+        <p role="status" className="border-b p-4 text-xs text-muted-foreground">
+          {!source.ok && source.error}
+        </p>
+      )}
+      <WorkbenchSplit>
+        <EditorPane
+          title="JSON Input"
+          value={lens.jsonInput}
+          onChange={lens.setJsonInput}
+          badge="Source"
+        />
+        <EditorPane
+          title="TypeScript Output"
+          value={output}
+          onChange={() => undefined}
+          readOnly
+          badge="Inferred interfaces"
+        />
+      </WorkbenchSplit>
     </section>
   )
 }

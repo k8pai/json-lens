@@ -1,19 +1,24 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import localFont from "next/font/local";
 import "./globals.css";
+import { Toaster } from "@/components/ui/sonner";
 
-const geist = Geist({
+const inter = localFont({
+  src: "./fonts/inter-latin.woff2",
+  display: "swap",
+  weight: "100 900",
   variable: "--font-sans",
-  subsets: ["latin"],
 });
 
-const geistMono = Geist_Mono({
+const sourceCode = localFont({
+  src: "./fonts/source-code-pro-latin.woff2",
+  display: "swap",
+  weight: "200 900",
   variable: "--font-mono",
-  subsets: ["latin"],
 });
 
 export const metadata: Metadata = {
-  title: "JSON Lens",
+  title: "JSON Lens — DevTools",
   description: "Turn JSON into a searchable, filterable table in your browser.",
 };
 
@@ -25,9 +30,10 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${geist.variable} ${geistMono.variable} h-full antialiased`}
+      suppressHydrationWarning
+      className={`dark ${inter.variable} ${sourceCode.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col">{children}</body>
+      <body className="min-h-full flex flex-col">{children}<Toaster /></body>
     </html>
   );
 }

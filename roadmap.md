@@ -1,5 +1,7 @@
 # JSON Lens Roadmap
 
+> Current status: see [JSON implementations](docs/json-implementations.md) and [DevTools delivery plan](docs/devtools-plan.md). The historical status labels below have not all been reconciled with current code.
+
 ## Purpose
 
 Build JSON Lens into a practical workbench for common JSON operations:

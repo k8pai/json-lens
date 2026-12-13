@@ -31,10 +31,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
-import {
-  copyText,
-  downloadText,
-} from "@/lib/json-lens"
+import { copyText, downloadText } from "@/lib/json-lens"
 import {
   getTransformLabel,
   runJsonTransformation,
@@ -43,7 +40,8 @@ import {
   type TransformResult,
 } from "@/lib/json-transformations"
 
-import { JsonCodeEditor } from "./json-code-editor"
+import { EditorPane } from "./editor-pane"
+import { WorkbenchSplit } from "./workbench-split"
 import { useJsonLens } from "./json-lens-provider"
 
 const TRANSFORM_OPTIONS: Array<{
@@ -51,27 +49,111 @@ const TRANSFORM_OPTIONS: Array<{
   section: "Keys" | "Shape" | "Arrays" | "Values"
   description: string
 }> = [
-  { value: "rename-key", section: "Keys", description: "Rename one key everywhere it appears." },
-  { value: "bulk-rename", section: "Keys", description: "Apply multiple key rename mappings." },
-  { value: "remove", section: "Keys", description: "Remove keys or exact JSON paths." },
-  { value: "keep-only", section: "Keys", description: "Build a reduced document from selected paths." },
-  { value: "move", section: "Keys", description: "Move a value from one path to another." },
-  { value: "flatten", section: "Shape", description: "Flatten objects into path-like keys." },
-  { value: "unflatten", section: "Shape", description: "Rebuild nested objects from flattened keys." },
-  { value: "object-map-to-array", section: "Shape", description: "Convert an object map into rows." },
-  { value: "array-to-object-map", section: "Shape", description: "Convert rows into an object map by identity." },
-  { value: "explode-array", section: "Arrays", description: "Explode nested array items into rows." },
-  { value: "group-rows", section: "Arrays", description: "Group flat rows into nested child arrays." },
-  { value: "sort-arrays", section: "Arrays", description: "Sort object arrays by a chosen field." },
-  { value: "dedupe-arrays", section: "Arrays", description: "Remove duplicate array entries recursively." },
-  { value: "sort-keys", section: "Shape", description: "Sort object keys recursively." },
-  { value: "trim-strings", section: "Values", description: "Trim leading and trailing string whitespace." },
-  { value: "regex-replace", section: "Values", description: "Replace text in string values with a regex." },
-  { value: "convert-primitives", section: "Values", description: "Convert numeric and boolean strings." },
-  { value: "normalize-null", section: "Values", description: "Convert null-like tokens to null." },
-  { value: "normalize-dates", section: "Values", description: "Normalize date-like strings to ISO dates." },
-  { value: "computed-field", section: "Values", description: "Add a computed field from a row template." },
-  { value: "mask-sensitive", section: "Values", description: "Mask sensitive-looking fields and selected keys." },
+  {
+    value: "rename-key",
+    section: "Keys",
+    description: "Rename one key everywhere it appears.",
+  },
+  {
+    value: "bulk-rename",
+    section: "Keys",
+    description: "Apply multiple key rename mappings.",
+  },
+  {
+    value: "remove",
+    section: "Keys",
+    description: "Remove keys or exact JSON paths.",
+  },
+  {
+    value: "keep-only",
+    section: "Keys",
+    description: "Build a reduced document from selected paths.",
+  },
+  {
+    value: "move",
+    section: "Keys",
+    description: "Move a value from one path to another.",
+  },
+  {
+    value: "flatten",
+    section: "Shape",
+    description: "Flatten objects into path-like keys.",
+  },
+  {
+    value: "unflatten",
+    section: "Shape",
+    description: "Rebuild nested objects from flattened keys.",
+  },
+  {
+    value: "object-map-to-array",
+    section: "Shape",
+    description: "Convert an object map into rows.",
+  },
+  {
+    value: "array-to-object-map",
+    section: "Shape",
+    description: "Convert rows into an object map by identity.",
+  },
+  {
+    value: "explode-array",
+    section: "Arrays",
+    description: "Explode nested array items into rows.",
+  },
+  {
+    value: "group-rows",
+    section: "Arrays",
+    description: "Group flat rows into nested child arrays.",
+  },
+  {
+    value: "sort-arrays",
+    section: "Arrays",
+    description: "Sort object arrays by a chosen field.",
+  },
+  {
+    value: "dedupe-arrays",
+    section: "Arrays",
+    description: "Remove duplicate array entries recursively.",
+  },
+  {
+    value: "sort-keys",
+    section: "Shape",
+    description: "Sort object keys recursively.",
+  },
+  {
+    value: "trim-strings",
+    section: "Values",
+    description: "Trim leading and trailing string whitespace.",
+  },
+  {
+    value: "regex-replace",
+    section: "Values",
+    description: "Replace text in string values with a regex.",
+  },
+  {
+    value: "convert-primitives",
+    section: "Values",
+    description: "Convert numeric and boolean strings.",
+  },
+  {
+    value: "normalize-null",
+    section: "Values",
+    description: "Convert null-like tokens to null.",
+  },
+  {
+    value: "normalize-dates",
+    section: "Values",
+    description: "Normalize date-like strings to ISO dates.",
+  },
+  {
+    value: "computed-field",
+    section: "Values",
+    description: "Add a computed field from a row template.",
+  },
+  {
+    value: "mask-sensitive",
+    section: "Values",
+    description: "Mask sensitive-looking fields and selected keys.",
+  },
 ]
 
 const DEFAULT_CONFIG: TransformConfig = {
@@ -109,21 +191,32 @@ export function TransformationWorkspace() {
   }
 
   function runTransform() {
-    const nextResult = runJsonTransformation(lens.jsonInput, config, lens.indentationWidth)
+    const nextResult = runJsonTransformation(
+      lens.jsonInput,
+      config,
+      lens.indentationWidth
+    )
     setResult(nextResult)
-    lens.notify(nextResult.ok ? getTransformLabel(config.operation) : "Transformation failed.")
   }
 
   async function copyOutput() {
     if (!result) return
-    await copyText(result.output)
-    lens.notify("Transformation output copied.")
+    try {
+      await copyText(result.output)
+      lens.notify("Transformation output copied.", { tone: "success" })
+    } catch {
+      lens.notify("Unable to copy transformation output.", { tone: "error" })
+    }
   }
 
   function downloadOutput() {
     if (!result) return
-    downloadText("json-lens-transform-output.json", result.output, "application/json")
-    lens.notify("Transformation output downloaded.")
+    downloadText(
+      "json-lens-transform-output.json",
+      result.output,
+      "application/json"
+    )
+    lens.notify("Transformation output prepared for download.", { tone: "success" })
   }
 
   function applyOutputToSource() {
@@ -133,88 +226,123 @@ export function TransformationWorkspace() {
   }
 
   return (
-    <section className="grid gap-4 xl:grid-cols-[minmax(340px,420px)_minmax(0,1fr)]">
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <ReplaceIcon className="size-4" />
-            Transformation
-          </CardTitle>
-          <CardDescription>
-            Preview changes first, inspect affected paths, then apply only when the result is correct.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <label className="grid gap-2 text-sm font-medium">
-            Operation
-            <Select
-              value={config.operation}
-              onValueChange={(operation) => updateConfig({ operation: operation as TransformOperation })}
-            >
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {["Keys", "Shape", "Arrays", "Values"].map((section, index) => (
-                  <SelectGroup key={section}>
-                    {index > 0 ? <SelectSeparator /> : null}
-                    <SelectLabel>{section}</SelectLabel>
-                    {TRANSFORM_OPTIONS.filter((option) => option.section === section).map((option) => (
-                      <SelectItem key={option.value} value={option.value}>
-                        {getTransformLabel(option.value)}
-                      </SelectItem>
-                    ))}
-                  </SelectGroup>
-                ))}
-              </SelectContent>
-            </Select>
-          </label>
+    <section className="workbench">
+      <div className="workbench-toolbar">
+        <span className="text-xs font-medium">Transform</span>
+        <span className="text-xs text-muted-foreground">
+          Preview your changes before applying them
+        </span>
+      </div>
+      <div className="transform-settings">
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <ReplaceIcon className="size-4" />
+              Transformation
+            </CardTitle>
+            <CardDescription>
+              Preview changes first, inspect affected paths, then apply only
+              when the result is correct.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <label className="grid gap-2 text-sm font-medium">
+              Operation
+              <Select
+                value={config.operation}
+                onValueChange={(operation) =>
+                  updateConfig({ operation: operation as TransformOperation })
+                }
+              >
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {["Keys", "Shape", "Arrays", "Values"].map(
+                    (section, index) => (
+                      <SelectGroup key={section}>
+                        {index > 0 ? <SelectSeparator /> : null}
+                        <SelectLabel>{section}</SelectLabel>
+                        {TRANSFORM_OPTIONS.filter(
+                          (option) => option.section === section
+                        ).map((option) => (
+                          <SelectItem key={option.value} value={option.value}>
+                            {getTransformLabel(option.value)}
+                          </SelectItem>
+                        ))}
+                      </SelectGroup>
+                    )
+                  )}
+                </SelectContent>
+              </Select>
+            </label>
 
-          {selectedOption ? (
-            <p className="rounded-md border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
-              {selectedOption.description}
-            </p>
-          ) : null}
+            {selectedOption ? (
+              <p className="rounded-md border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
+                {selectedOption.description}
+              </p>
+            ) : null}
 
-          <TransformControls config={config} onChange={updateConfig} />
+            <TransformControls config={config} onChange={updateConfig} />
 
-          <div className="flex flex-wrap gap-2">
-            <Button title="Run transformation preview" onClick={runTransform}>
-              <PlayIcon data-icon="inline-start" />
-              Preview
-            </Button>
-            <Button
-              variant="outline"
-              title="Copy transformation output"
-              disabled={!result}
-              onClick={copyOutput}
-            >
-              <ClipboardIcon data-icon="inline-start" />
-              Copy
-            </Button>
-            <Button
-              variant="outline"
-              title="Download transformation output"
-              disabled={!result}
-              onClick={downloadOutput}
-            >
-              <DownloadIcon data-icon="inline-start" />
-              Download
-            </Button>
-            <Button
-              variant="secondary"
-              title="Apply output to source JSON"
-              disabled={!result?.ok}
-              onClick={applyOutputToSource}
-            >
-              <RotateCcwIcon data-icon="inline-start" />
-              Apply
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
-
-      <div className="space-y-4">
+            <div className="flex flex-wrap gap-2">
+              <Button title="Run transformation preview" onClick={runTransform}>
+                <PlayIcon data-icon="inline-start" />
+                Preview
+              </Button>
+              <Button
+                variant="outline"
+                title="Copy transformation output"
+                disabled={!result}
+                onClick={copyOutput}
+              >
+                <ClipboardIcon data-icon="inline-start" />
+                Copy
+              </Button>
+              <Button
+                variant="outline"
+                title="Download transformation output"
+                disabled={!result}
+                onClick={downloadOutput}
+              >
+                <DownloadIcon data-icon="inline-start" />
+                Download
+              </Button>
+              <Button
+                variant="secondary"
+                title="Apply output to source JSON"
+                disabled={!result?.ok}
+                onClick={applyOutputToSource}
+              >
+                <RotateCcwIcon data-icon="inline-start" />
+                Apply
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+      <WorkbenchSplit>
+        <EditorPane
+          title="Input JSON"
+          value={lens.jsonInput}
+          onChange={lens.setJsonInput}
+          badge="Source"
+        />
+        <EditorPane
+          title="Transformed Output"
+          value={result?.output ?? ""}
+          onChange={() => undefined}
+          readOnly
+          badge={
+            result
+              ? result.ok
+                ? `${result.affectedPaths.length} affected paths`
+                : "Blocked"
+              : "Run a transformation"
+          }
+        />
+      </WorkbenchSplit>
+      <div className="space-y-4 p-4">
         <Card>
           <CardHeader className="gap-2 sm:grid-cols-[1fr_auto]">
             <CardTitle className="flex items-center gap-2">
@@ -223,7 +351,9 @@ export function TransformationWorkspace() {
             </CardTitle>
             {result ? (
               <Badge variant={result.ok ? "secondary" : "destructive"}>
-                {result.ok ? `${result.affectedPaths.length.toLocaleString()} affected` : "Blocked"}
+                {result.ok
+                  ? `${result.affectedPaths.length.toLocaleString()} affected`
+                  : "Blocked"}
               </Badge>
             ) : null}
           </CardHeader>
@@ -233,16 +363,11 @@ export function TransformationWorkspace() {
                 <p className="rounded-md border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
                   {result.summary}
                 </p>
-                <JsonCodeEditor
-                  aria-label="Transformation output JSON"
-                  value={result.output}
-                  onChange={() => undefined}
-                  onContextCopy={lens.notify}
-                />
               </>
             ) : (
               <p className="rounded-md border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
-                Run a preview to generate output without changing the active source.
+                Run a preview to generate output without changing the active
+                source.
               </p>
             )}
           </CardContent>
@@ -252,7 +377,9 @@ export function TransformationWorkspace() {
           <Card>
             <CardHeader>
               <CardTitle>Affected paths</CardTitle>
-              <CardDescription>First 80 changed paths reported by the operation.</CardDescription>
+              <CardDescription>
+                First 80 changed paths reported by the operation.
+              </CardDescription>
             </CardHeader>
             <CardContent>
               <div className="max-h-64 overflow-auto rounded-md border bg-muted/30 p-3 font-mono text-xs">
@@ -278,8 +405,16 @@ function TransformControls({
   if (config.operation === "rename-key") {
     return (
       <div className="grid gap-3 sm:grid-cols-2">
-        <TextInput label="Source key" value={config.fromKey} onChange={(fromKey) => onChange({ fromKey })} />
-        <TextInput label="Target key" value={config.toKey} onChange={(toKey) => onChange({ toKey })} />
+        <TextInput
+          label="Source key"
+          value={config.fromKey}
+          onChange={(fromKey) => onChange({ fromKey })}
+        />
+        <TextInput
+          label="Target key"
+          value={config.toKey}
+          onChange={(toKey) => onChange({ toKey })}
+        />
       </div>
     )
   }
@@ -309,51 +444,110 @@ function TransformControls({
   if (config.operation === "move") {
     return (
       <div className="grid gap-3 sm:grid-cols-2">
-        <TextInput label="Source path" value={config.sourcePath} onChange={(sourcePath) => onChange({ sourcePath })} />
-        <TextInput label="Target path" value={config.targetPath} onChange={(targetPath) => onChange({ targetPath })} />
+        <TextInput
+          label="Source path"
+          value={config.sourcePath}
+          onChange={(sourcePath) => onChange({ sourcePath })}
+        />
+        <TextInput
+          label="Target path"
+          value={config.targetPath}
+          onChange={(targetPath) => onChange({ targetPath })}
+        />
       </div>
     )
   }
 
   if (config.operation === "explode-array") {
-    return <TextInput label="Array path" value={config.arrayPath} onChange={(arrayPath) => onChange({ arrayPath })} />
+    return (
+      <TextInput
+        label="Array path"
+        value={config.arrayPath}
+        onChange={(arrayPath) => onChange({ arrayPath })}
+      />
+    )
   }
 
   if (config.operation === "group-rows") {
     return (
       <div className="grid gap-3 sm:grid-cols-2">
-        <TextInput label="Group keys" value={config.groupKeys} onChange={(groupKeys) => onChange({ groupKeys })} />
-        <TextInput label="Child array key" value={config.childKey} onChange={(childKey) => onChange({ childKey })} />
+        <TextInput
+          label="Group keys"
+          value={config.groupKeys}
+          onChange={(groupKeys) => onChange({ groupKeys })}
+        />
+        <TextInput
+          label="Child array key"
+          value={config.childKey}
+          onChange={(childKey) => onChange({ childKey })}
+        />
       </div>
     )
   }
 
-  if (config.operation === "object-map-to-array" || config.operation === "array-to-object-map") {
-    return <TextInput label="Identity key field" value={config.keyField} onChange={(keyField) => onChange({ keyField })} />
+  if (
+    config.operation === "object-map-to-array" ||
+    config.operation === "array-to-object-map"
+  ) {
+    return (
+      <TextInput
+        label="Identity key field"
+        value={config.keyField}
+        onChange={(keyField) => onChange({ keyField })}
+      />
+    )
   }
 
   if (config.operation === "sort-arrays") {
-    return <TextInput label="Sort field" value={config.sortField} onChange={(sortField) => onChange({ sortField })} />
+    return (
+      <TextInput
+        label="Sort field"
+        value={config.sortField}
+        onChange={(sortField) => onChange({ sortField })}
+      />
+    )
   }
 
   if (config.operation === "regex-replace") {
     return (
       <div className="grid gap-3 sm:grid-cols-2">
-        <TextInput label="Regex pattern" value={config.regexPattern} onChange={(regexPattern) => onChange({ regexPattern })} />
-        <TextInput label="Replacement" value={config.regexReplacement} onChange={(regexReplacement) => onChange({ regexReplacement })} />
+        <TextInput
+          label="Regex pattern"
+          value={config.regexPattern}
+          onChange={(regexPattern) => onChange({ regexPattern })}
+        />
+        <TextInput
+          label="Replacement"
+          value={config.regexReplacement}
+          onChange={(regexReplacement) => onChange({ regexReplacement })}
+        />
       </div>
     )
   }
 
   if (config.operation === "normalize-null") {
-    return <TextInput label="Null-like tokens" value={config.nullTokens} onChange={(nullTokens) => onChange({ nullTokens })} />
+    return (
+      <TextInput
+        label="Null-like tokens"
+        value={config.nullTokens}
+        onChange={(nullTokens) => onChange({ nullTokens })}
+      />
+    )
   }
 
   if (config.operation === "computed-field") {
     return (
       <div className="grid gap-3 sm:grid-cols-2">
-        <TextInput label="Computed field" value={config.computedField} onChange={(computedField) => onChange({ computedField })} />
-        <TextInput label="Template" value={config.computedTemplate} onChange={(computedTemplate) => onChange({ computedTemplate })} />
+        <TextInput
+          label="Computed field"
+          value={config.computedField}
+          onChange={(computedField) => onChange({ computedField })}
+        />
+        <TextInput
+          label="Template"
+          value={config.computedTemplate}
+          onChange={(computedTemplate) => onChange({ computedTemplate })}
+        />
       </div>
     )
   }
@@ -384,7 +578,10 @@ function TextInput({
   return (
     <label className="grid gap-2 text-sm font-medium">
       {label}
-      <Input value={value ?? ""} onChange={(event) => onChange(event.target.value)} />
+      <Input
+        value={value ?? ""}
+        onChange={(event) => onChange(event.target.value)}
+      />
     </label>
   )
 }

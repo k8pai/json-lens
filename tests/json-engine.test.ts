@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import test from "node:test"
 
 import {
+  generateTypes,
   normalizeRows,
   rowsToCsv,
 } from "../lib/json-lens.ts"
@@ -86,4 +87,13 @@ test("exports handle delimiter escaping and row source paths", () => {
   assert.match(rowsToTsv(rows, ["name", "note"]), /hello world/)
   assert.match(rowsToMarkdownTable(rows, ["name", "note"]), /\|/)
   assert.equal(rowsToNdjson(rows), JSON.stringify({ name: "A,B", note: "hello\nworld" }))
+})
+
+
+test("TypeScript array generation keeps the root alias distinct from item interfaces", () => {
+  const output = generateTypes([{ id: 1 }, { id: 2, note: "hello" }], "Account")
+  const declarations = Array.from(output.matchAll(/(?:type|interface) ([A-Za-z_][A-Za-z0-9_]*)/g), match => match[1])
+  assert.equal(new Set(declarations).size, declarations.length)
+  assert.match(output, /type Account = AccountItem\[\];/)
+  assert.match(output, /note\?: string;/)
 })

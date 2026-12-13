@@ -88,7 +88,7 @@ type JsonDiffRow = {
 
 const RIGHT_INPUT_LIMIT_BYTES = 5 * 1024 * 1024
 // Dense editor chips should not use the global pressed translation; it reads as a flash beside large controlled textareas.
-const TOOL_CHIP_CLASS = "h-7 rounded-full px-2 text-xs active:!translate-y-0"
+const TOOL_CHIP_CLASS = "h-7 rounded-md px-2 text-xs active:!translate-y-0"
 
 const KEY_CASE_OPTIONS: Array<{ mode: KeyCaseMode; label: string }> = [
   { mode: "camel", label: "camelCase" },
@@ -271,7 +271,6 @@ export function JsonWorkspace() {
 
     setDiffRows(nextRows)
     setComparisonSummary(nextRows.length ? "" : "No differences found.")
-    lens.notify("JSON comparison complete.")
   }
 
   function beautifySourceJson() {
@@ -378,12 +377,12 @@ export function JsonWorkspace() {
   }
 
   const leftEditor = (
-    <Card size="sm">
-      <CardHeader className="gap-2 sm:grid-cols-[1fr_auto]">
-        <CardTitle className="flex items-center gap-2">
+    <div className="editor-pane overflow-hidden rounded-md border">
+      <div className="editor-pane-header flex-wrap">
+        <h2 className="flex items-center gap-2">
           <BracesIcon className="size-4" />
           Source JSON
-        </CardTitle>
+        </h2>
         <JsonEditorActions
           disabled={disableLargeLeftOperation}
           hasValue={Boolean(lens.jsonInput.trim())}
@@ -395,8 +394,8 @@ export function JsonWorkspace() {
             transformLocalJson(lens.jsonInput, lens.setJsonInput, mode)
           }
         />
-      </CardHeader>
-      <CardContent>
+      </div>
+      <div className="editor-pane-body">
         <JsonCodeEditor
           aria-label="Source JSON editor"
           activeMarkerId={activeMarkerId}
@@ -411,17 +410,17 @@ export function JsonWorkspace() {
             clearDiffResult()
           }}
         />
-      </CardContent>
-    </Card>
+      </div>
+    </div>
   )
 
   const rightPanel = (
-    <Card size="sm">
-      <CardHeader className="gap-2 sm:grid-cols-[1fr_auto]">
-        <CardTitle className="flex items-center gap-2">
+    <div className="editor-pane overflow-hidden rounded-md border">
+      <div className="editor-pane-header flex-wrap">
+        <h2 className="flex items-center gap-2">
           <FileJsonIcon className="size-4" />
           Comparison JSON
-        </CardTitle>
+        </h2>
         <JsonEditorActions
           disabled={disableLargeOutputOperation}
           hasValue={Boolean(outputJson.trim())}
@@ -433,8 +432,8 @@ export function JsonWorkspace() {
             transformLocalJson(outputJson, setOutputJson, mode)
           }
         />
-      </CardHeader>
-      <CardContent>
+      </div>
+      <div className="editor-pane-body">
         <JsonCodeEditor
           aria-label="Comparison JSON editor"
           activeMarkerId={activeMarkerId}
@@ -447,8 +446,8 @@ export function JsonWorkspace() {
             clearDiffResult()
           }}
         />
-      </CardContent>
-    </Card>
+      </div>
+    </div>
   )
 
   const utilityPanel =
@@ -567,7 +566,7 @@ export function JsonWorkspace() {
           </Button>
         </div>
 
-        <div className="grid min-w-0 gap-4 xl:grid-cols-2">
+        <div className="grid min-w-0 gap-px overflow-hidden rounded-md border md:grid-cols-2">
           {leftEditor}
           {rightPanel}
         </div>

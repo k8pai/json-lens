@@ -96,7 +96,6 @@ export function ValidationRepairPanel({
       }
 
       onReportChange(response.report)
-      notify(response.report.strictValid ? "Source JSON is valid." : "Validation found JSON issues.")
     }
 
     worker.onerror = (event) => {

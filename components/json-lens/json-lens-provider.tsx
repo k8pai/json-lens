@@ -28,6 +28,7 @@ import {
   type RowSourceMode,
   type SortState,
 } from "@/lib/json-lens"
+import { notify, type NotificationOptions } from "@/lib/notifications"
 import type { WorkerResponse } from "@/lib/json-lens.worker"
 
 const LARGE_INPUT_BYTES = 5 * 1024 * 1024
@@ -98,6 +99,7 @@ type JsonLensContextValue = {
   enumColumns: Set<string>
   jsonStats: JsonLensProcessedData["jsonStats"]
   isProcessing: boolean
+  isSourceCurrent: boolean
   inputBytes: number
   inputSizeLabel: string
   largeInputWarning: string | null
@@ -113,7 +115,6 @@ type JsonLensContextValue = {
   deferredStats: boolean
   isPreview: boolean
   processingWarnings: string[]
-  toast: string
   totalPages: number
   totalRows: number
   typeScript: string
@@ -132,7 +133,7 @@ type JsonLensContextValue = {
   loadSample: () => void
   minifyJson: () => void
   moveColumn: (column: string, direction: -1 | 1) => void
-  notify: (message: string) => void
+  notify: (message: string, options?: NotificationOptions) => void
   reorderColumn: (sourceColumn: string, targetColumn: string) => void
   resetToOriginalSource: () => void
   restoreWorkspaceSnapshot: (id: string) => void
@@ -184,9 +185,9 @@ export function JsonLensProvider({ children }: { children: ReactNode }) {
   const [columnWidths, setColumnWidths] = useState<Record<string, number>>({})
   const [page, setPage] = useState(1)
   const [pageSizeValue, setPageSizeValue] = useState(25)
-  const [toast, setToast] = useState("")
   const [processedData, setProcessedData] =
     useState<JsonLensProcessedData>(initialProcessedData)
+  const [processedInput, setProcessedInput] = useState(SAMPLE_JSON)
   const [rowSourceConfig, setRowSourceConfig] = useState<RowSourceConfig>({
     mode: "auto",
     columnLimit: 200,
@@ -318,6 +319,7 @@ export function JsonLensProvider({ children }: { children: ReactNode }) {
               setProcessingProgress
             )
           )
+          setProcessedInput(jsonInput)
           setIsProcessing(false)
         }, 0)
         return
@@ -345,11 +347,13 @@ export function JsonLensProvider({ children }: { children: ReactNode }) {
         } else {
           setProcessedData(createErrorProcessedData(response.error, effectiveRowSourceConfig))
         }
+        setProcessedInput(jsonInput)
         setIsProcessing(false)
       }
       worker.onerror = (event) => {
         if (cancelled) return
         setProcessedData(createErrorProcessedData(event.message, effectiveRowSourceConfig))
+        setProcessedInput(jsonInput)
         setIsProcessing(false)
       }
       worker.postMessage({
@@ -432,10 +436,6 @@ export function JsonLensProvider({ children }: { children: ReactNode }) {
     currentPage * pageSizeValue
   )
 
-  function notify(message: string) {
-    setToast(message)
-    window.setTimeout(() => setToast(""), 2200)
-  }
 
   function setJsonInput(value: SetStateAction<string>) {
     if (typeof value === "function") {
@@ -517,7 +517,6 @@ export function JsonLensProvider({ children }: { children: ReactNode }) {
       label: "Sample JSON",
       detail: "Built-in starter dataset",
     })
-    notify("Sample JSON loaded.")
   }
 
   async function importFromClipboard() {
@@ -797,6 +796,7 @@ export function JsonLensProvider({ children }: { children: ReactNode }) {
         enumColumns,
         jsonStats,
         isProcessing,
+        isSourceCurrent: processedInput === jsonInput,
         inputBytes,
         inputSizeLabel,
         largeInputWarning,
@@ -812,7 +812,6 @@ export function JsonLensProvider({ children }: { children: ReactNode }) {
         deferredStats,
         isPreview,
         processingWarnings,
-        toast,
         totalPages,
         totalRows,
         typeScript,
@@ -869,7 +868,7 @@ function createErrorProcessedData(
   rowSource: RowSourceConfig
 ): JsonLensProcessedData {
   return {
-    parseResult: { value: null, error: message },
+    parseResult: { error: message },
     rows: [],
     totalRows: 0,
     columns: [],

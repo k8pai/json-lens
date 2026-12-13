@@ -6,7 +6,8 @@ import {
   stringifyPretty,
   type FlatRow,
 } from "./json-lens"
-import type { ContractBundle } from "./json-schema-contracts"
+import { buildContractBundle } from "./json-schema-contracts"
+import { readOperationSource } from "./json-operation-source"
 
 export type ExportFormat =
   | "json"
@@ -69,32 +70,41 @@ export function exportSelectedSubtree(input: string, path: string, indentationWi
 }
 
 export function serializeExport({
-  bundle,
   columns,
   format,
   indentationWidth,
   input,
   rows,
 }: {
-  bundle?: ContractBundle
   columns: string[]
   format: ExportFormat
   indentationWidth: number
   input: string
   rows: FlatRow[]
 }) {
+  // Raw source export deliberately preserves text, even if it is not valid JSON.
   if (format === "json") return input
+  if (isContractExport(format)) {
+    const source = readOperationSource(input)
+    if (!source.ok) throw new Error(source.error)
+    const bundle = buildContractBundle(source.value, "Root", indentationWidth)
+    if (format === "typescript") return bundle.typeScript
+    if (format === "json-schema") return bundle.jsonSchemaText
+    if (format === "zod") return bundle.zodSchema
+    return bundle.openApiSchema
+  }
+  const parsed = parseJson(input)
+  if (parsed.error) throw new Error(parsed.error)
   if (format === "csv") return rowsToCsv(rows, columns)
   if (format === "tsv") return rowsToTsv(rows, columns)
   if (format === "ndjson") return rowsToNdjson(rows)
   if (format === "markdown") return rowsToMarkdownTable(rows, columns)
-  if (format === "typescript") return bundle?.typeScript ?? ""
-  if (format === "json-schema") return bundle?.jsonSchemaText ?? ""
-  if (format === "zod") return bundle?.zodSchema ?? ""
-  if (format === "openapi") return bundle?.openApiSchema ?? ""
+  throw new Error(`Unsupported export format: ${format}`)
 
-  const parsed = parseJson(input)
-  return parsed.error ? input : stringifyPretty(parsed.value, indentationWidth)
+}
+
+export function isContractExport(format: ExportFormat) {
+  return ["typescript", "json-schema", "zod", "openapi"].includes(format)
 }
 
 export function getExportFilename(format: ExportFormat) {

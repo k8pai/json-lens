@@ -1,5 +1,6 @@
 import {
   BarChart3Icon,
+  BracesIcon,
   Code2Icon,
   DownloadIcon,
   FileCode2Icon,
@@ -9,9 +10,11 @@ import {
   GitCompareArrowsIcon,
   GitMergeIcon,
   Rows3Icon,
+  ShieldCheckIcon,
   Wand2Icon,
 } from "lucide-react"
 import type { ComponentType, SVGProps } from "react"
+import { getConversion } from "@/lib/conversion/registry"
 
 export type WorkspaceNavItem = {
   href: string
@@ -19,83 +22,98 @@ export type WorkspaceNavItem = {
   description: string
   icon: ComponentType<SVGProps<SVGSVGElement>>
 }
-
-export type WorkspaceNavGroup = {
-  label: string
-  items: WorkspaceNavItem[]
-}
-
+export type WorkspaceNavGroup = { label: string; items: WorkspaceNavItem[] }
 export const WORKSPACE_NAV_GROUPS: WorkspaceNavGroup[] = [
   {
-    label: "Documents",
-    items: [{ href: "/pdf", label: "PDF Viewer", description: "View base64 PDFs and local PDF files.", icon: FileTextIcon }],
-  },
-  {
-    label: "Explore",
+    label: "JSON Module",
     items: [
       {
-        href: "/json",
-        label: "Diff",
-        description: "Compare two JSON documents and inspect exact changes.",
+        href: "/convert",
+        label: "Convert formats",
+        description: "Browse format converters with side-by-side previews.",
         icon: GitCompareArrowsIcon,
       },
       {
+        href: "/formatter",
+        label: "Format",
+        description: "Format, minify, and inspect JSON.",
+        icon: BracesIcon,
+      },
+      {
+        href: "/validator",
+        label: "Validate",
+        description: "Validate JSON and review syntax repairs.",
+        icon: ShieldCheckIcon,
+      },
+      {
         href: "/table",
-        label: "Table",
-        description: "Search, filter, sort, and inspect rows.",
+        label: "Query / Explore",
+        description: "Search, filter, and explore JSON tables.",
         icon: Rows3Icon,
       },
       {
-        href: "/insights",
-        label: "Insights",
-        description: "Review frequencies, missing values, and warnings.",
-        icon: BarChart3Icon,
-      },
-    ],
-  },
-  {
-    label: "Shape",
-    items: [
-      {
         href: "/transform",
         label: "Transform",
-        description: "Preview shape, key, and value transformations.",
+        description: "Preview and apply JSON transformations.",
         icon: Wand2Icon,
       },
       {
-        href: "/diff",
-        label: "Patch & Merge",
-        description: "Generate JSON Patch and run three-way merges.",
-        icon: GitMergeIcon,
+        href: "/json",
+        label: "Compare",
+        description: "Compare two JSON documents.",
+        icon: GitCompareArrowsIcon,
       },
       {
         href: "/schema",
         label: "Schema",
-        description: "Generate JSON Schema, Zod, and contracts.",
-        icon: FileCode2Icon,
-      },
-    ],
-  },
-  {
-    label: "Build",
-    items: [
-      {
-        href: "/typescript",
-        label: "TypeScript",
-        description: "Generate interfaces from the current data.",
+        description: "Generate JSON Schema, Zod, and OpenAPI.",
         icon: FileCode2Icon,
       },
       {
         href: "/developer",
         label: "Developer",
-        description: "Generate API snippets, fixtures, and assertions.",
+        description: "Generate integration snippets and fixtures.",
         icon: Code2Icon,
       },
       {
         href: "/export",
         label: "Export",
-        description: "Download CSV, JSON, and TypeScript outputs.",
+        description: "Download data and generated contracts.",
         icon: DownloadIcon,
+      },
+    ],
+  },
+  {
+    label: "Documents",
+    items: [
+      {
+        href: "/pdf",
+        label: "PDF Viewer",
+        description: "View base64 PDFs and local files.",
+        icon: FileTextIcon,
+      },
+    ],
+  },
+  {
+    label: "More JSON tools",
+    items: [
+      {
+        href: "/typescript",
+        label: "TypeScript",
+        description: "Generate interfaces from the active source.",
+        icon: FileCode2Icon,
+      },
+      {
+        href: "/diff",
+        label: "Patch & Merge",
+        description: "Generate patches and merge JSON documents.",
+        icon: GitMergeIcon,
+      },
+      {
+        href: "/insights",
+        label: "Insights",
+        description: "Inspect missing values and frequencies.",
+        icon: BarChart3Icon,
       },
     ],
   },
@@ -105,26 +123,29 @@ export const WORKSPACE_NAV_GROUPS: WorkspaceNavGroup[] = [
       {
         href: "/performance",
         label: "Performance",
-        description: "Inspect worker strategy and stress fixtures.",
+        description: "Inspect large-data strategy and fixtures.",
         icon: GaugeIcon,
       },
       {
         href: "/verification",
         label: "Verify",
-        description: "Review test, build, and workflow gates.",
+        description: "Review development verification gates.",
         icon: FlaskConicalIcon,
       },
     ],
   },
 ]
-
 export const WORKSPACE_NAV_ITEMS = WORKSPACE_NAV_GROUPS.flatMap(
   (group) => group.items
 )
-
 export function findWorkspaceNavItem(pathname: string) {
+  if (pathname.startsWith("/convert/")) {
+    if(pathname==="/convert/file-to-base64"||pathname==="/convert/base64-to-file")return {href:pathname,label:pathname.endsWith("file-to-base64")?"File to Base64":"Base64 to File",description:"Encode and inspect files locally.",icon:GitCompareArrowsIcon}
+    const conversion = getConversion(pathname.slice("/convert/".length))
+    return { href: pathname, label: conversion?.title ?? "Converter", description: "Convert structured data locally.", icon: GitCompareArrowsIcon }
+  }
   return (
     WORKSPACE_NAV_ITEMS.find((item) => item.href === pathname) ??
-    WORKSPACE_NAV_ITEMS.find((item) => item.href === "/json")!
+    WORKSPACE_NAV_ITEMS[0]
   )
 }

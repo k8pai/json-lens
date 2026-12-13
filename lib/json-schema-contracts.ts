@@ -1,5 +1,4 @@
 import {
-  displayValue,
   generateTypes,
   isRecord,
   parseJson,
@@ -47,15 +46,15 @@ export type PathListItem = {
   example: string
 }
 
-export function buildContractBundle(value: unknown, rootName = "Root"): ContractBundle {
+export function buildContractBundle(value: unknown, rootName = "Root", indentationWidth = 2): ContractBundle {
   const jsonSchema = inferJsonSchema(value)
 
   return {
     jsonSchema,
-    jsonSchemaText: stringifyPretty(jsonSchema),
+    jsonSchemaText: stringifyPretty(jsonSchema, indentationWidth),
     typeScript: generateTypes(value, rootName),
     zodSchema: generateZodSchema(jsonSchema, rootName),
-    openApiSchema: stringifyPretty(createOpenApiComponent(jsonSchema, rootName)),
+    openApiSchema: stringifyPretty(createOpenApiComponent(jsonSchema, rootName), indentationWidth),
     optionalFields: detectOptionalFields(value),
     nullableFields: detectNullableFields(value),
     enumCandidates: detectEnumCandidates(value),
@@ -317,18 +316,34 @@ export function createMockPayload(schema: JsonSchema): unknown {
 }
 
 export function generateFetchSnippet(payload: unknown, url = "https://api.example.com/resource") {
-  return `const response = await fetch(${JSON.stringify(url)}, {\n  method: "POST",\n  headers: {\n    "content-type": "application/json",\n  },\n  body: JSON.stringify(${stringifyPretty(payload, 2).replace(/\n/g, "\n  ")}),\n})\n\nif (!response.ok) {\n  throw new Error(\`Request failed: \${response.status}\`)\n}\n\nconst data = await response.json()\n`
+  return `const response = await fetch(${JSON.stringify(url)}, {\n  method: "POST",\n  headers: {\n    "content-type": "application/json",\n  },\n  body: JSON.stringify(${stringifyPretty(payload, 2).replace(/"__proto__":/g, '["__proto__"]:').replace(/\n/g, "\n  ")}),\n})\n\nif (!response.ok) {\n  throw new Error(\`Request failed: \${response.status}\`)\n}\n\nconst data = await response.json()\n`
 }
 
 export function generateFixtureFile(payload: unknown, fixtureName = "payload") {
-  return `export const ${safeInterfaceName(fixtureName).charAt(0).toLowerCase()}${safeInterfaceName(fixtureName).slice(1)} = ${stringifyPretty(payload, 2)} as const\n`
+  return `export const ${safeInterfaceName(fixtureName).charAt(0).toLowerCase()}${safeInterfaceName(fixtureName).slice(1)} = ${stringifyPretty(payload, 2).replace(/"__proto__":/g, '["__proto__"]:')}${payload === null ? "" : " as const"}\n`
 }
 
 export function generatePathAssertions(value: unknown) {
-  return generatePathList(value)
-    .slice(0, 80)
-    .map((item) => `expect(getByPath(payload, ${JSON.stringify(item.path)})).toEqual(${item.example})`)
-    .join("\n")
+  const assertions: string[] = []
+  function visit(item: unknown, segments: Array<string | number>) {
+    if (assertions.length >= 80) return
+    const entries = Array.isArray(item) ? item.map((child, index) => [index, child] as const) : isRecord(item) ? Object.entries(item) : []
+    if (entries.length) {
+      for (const [key, child] of entries) visit(child, [...segments, key])
+      return
+    }
+    assertions.push(`expect(getByPath(payload, ${JSON.stringify(segments)})).toEqual(${JSON.stringify(item)});`)
+  }
+  visit(value, [])
+  return [
+    "// Run with your test runner's expect and the payload under test.",
+    "// Checks up to 80 leaves or empty containers; not a full contract test.",
+    "function getByPath(value, segments) {",
+    "  return segments.reduce((current, key) => current != null && Object.prototype.hasOwnProperty.call(current, key) ? current[key] : undefined, value);",
+    "}",
+    "",
+    ...assertions,
+  ].join("\n")
 }
 
 export function generatePathList(value: unknown): PathListItem[] {
@@ -343,7 +358,7 @@ export function generatePathList(value: unknown): PathListItem[] {
     paths.set(path, {
       type: valueType(item),
       occurrences: 1,
-      example: JSON.stringify(displayValue(item)),
+      example: (JSON.stringify(item) ?? "undefined").slice(0, 240),
     })
   })
 
@@ -357,9 +372,9 @@ export function inspectWebhookPayload(value: unknown) {
   const timestamp = findFirstValue(record, ["created", "createdAt", "created_at", "timestamp"])
 
   return {
-    eventType: eventType ? String(eventType) : "unknown",
-    objectId: objectId ? String(objectId) : "unknown",
-    timestamp: timestamp ? String(timestamp) : "unknown",
+    eventType: eventType !== undefined ? String(eventType) : "unknown",
+    objectId: objectId !== undefined ? String(objectId) : "unknown",
+    timestamp: timestamp !== undefined ? String(timestamp) : "unknown",
     pathCount: generatePathList(value).length,
   }
 }

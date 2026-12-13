@@ -1,180 +1,152 @@
 "use client"
 
 import { usePathname } from "next/navigation"
-import {
-  BracesIcon,
-  SparklesIcon,
-} from "lucide-react"
-import type { ReactNode } from "react"
-
-import {
-  Breadcrumb,
-  BreadcrumbItem,
-  BreadcrumbList,
-  BreadcrumbPage,
-  BreadcrumbSeparator,
-} from "@/components/ui/breadcrumb"
-import { Card, CardContent } from "@/components/ui/card"
-import { Separator } from "@/components/ui/separator"
+import Link from "next/link"
+import { ChevronRightIcon, FileJsonIcon, ShieldCheckIcon } from "lucide-react"
+import type { CSSProperties, ReactNode } from "react"
 import {
   SidebarInset,
   SidebarProvider,
   SidebarTrigger,
 } from "@/components/ui/sidebar"
 import { TooltipProvider } from "@/components/ui/tooltip"
-
 import { JsonLensSidebar } from "./json-lens-sidebar"
 import { useJsonLens } from "./json-lens-provider"
-import { Metric } from "./shared"
+import { WorkspaceControls } from "./workspace-controls"
 import { findWorkspaceNavItem } from "./workspace-navigation"
 
 export function JsonLensShell({ children }: { children: ReactNode }) {
   const pathname = usePathname()
-  const activeItem = findWorkspaceNavItem(pathname)
-  const {
-    columns,
-    handleFile,
-    jsonStats,
-    largeInputWarning,
-    parseResult,
-    rows,
-    sourceSummary,
-    toast,
-    isProcessing,
-    inputSizeLabel,
-    largeDataMode,
-    isPreview,
-    processingProgressLabel,
-    totalRows,
-  } = useJsonLens()
+  const active = findWorkspaceNavItem(pathname)
+  const lens = useJsonLens()
+  const isPdf = pathname === "/pdf"
+  const isConversion = pathname === "/convert" || pathname.startsWith("/convert/")
+  const isJsonTool = !isPdf && !isConversion
+  const primaryTool = isConversion || [
+    "/json",
+    "/formatter",
+    "/validator",
+    "/transform",
+    "/schema",
+    "/typescript",
+    "/table",
+    "/pdf",
+  ].includes(pathname)
 
   return (
     <TooltipProvider>
-      {/* App shell pattern: route-level purpose pages share one provider-backed workspace. */}
+      {/* Route pages share source state; PDF content remains private to its viewer. */}
       <SidebarProvider
-        className="min-h-screen bg-muted/35 text-foreground"
-        onDragOver={(event) => event.preventDefault()}
+        className="lens-app min-h-svh bg-background text-foreground"
+        style={{ "--sidebar-width": "14rem" } as CSSProperties}
+        onDragOver={(event) => {
+          if (isJsonTool) event.preventDefault()
+        }}
         onDrop={(event) => {
+          if (!isJsonTool) return
           event.preventDefault()
           const file = event.dataTransfer.files[0]
-          if (file) handleFile(file)
+          if (file) lens.handleFile(file)
         }}
       >
         <JsonLensSidebar />
-        <SidebarInset className="min-w-0">
-          <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center gap-2 border-b bg-background/95 px-4 backdrop-blur">
-            <SidebarTrigger className="-ml-1" />
-            <Separator
-              orientation="vertical"
-              className="mx-1 data-vertical:h-4 data-vertical:self-auto"
-            />
-            <Breadcrumb>
-              <BreadcrumbList>
-                <BreadcrumbItem className="hidden sm:flex">
-                  <span className="flex items-center gap-2">
-                    <SparklesIcon className="size-4 text-primary" />
-                    JSON Lens
-                  </span>
-                </BreadcrumbItem>
-                <BreadcrumbSeparator className="hidden sm:flex" />
-                <BreadcrumbItem>
-                  <BreadcrumbPage>{activeItem.label}</BreadcrumbPage>
-                </BreadcrumbItem>
-              </BreadcrumbList>
-            </Breadcrumb>
-            <div className="ml-auto hidden min-w-0 items-center gap-2 text-xs text-muted-foreground md:flex">
-              <BracesIcon className="size-4 shrink-0" />
-              <span className="max-w-[22rem] truncate">
-                {parseResult.error ? "Needs JSON" : sourceSummary}
+        <SidebarInset className="min-w-0 bg-background">
+          <header className="sticky top-0 z-20 flex h-12 shrink-0 items-center gap-2 border-b bg-background px-4">
+            <SidebarTrigger className="md:hidden" />
+            <nav
+              aria-label="Breadcrumb"
+              className="flex min-w-0 items-center gap-2 text-xs"
+            >
+              <span className="hidden text-muted-foreground sm:inline">
+                DevTools
               </span>
-            </div>
+              <ChevronRightIcon className="hidden size-3 text-muted-foreground sm:block" />
+              {isConversion ? (
+                <Link
+                  href="/convert"
+                  className="shrink-0 rounded-sm text-muted-foreground transition-colors hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  Conversions
+                </Link>
+              ) : (
+                <span className="hidden text-muted-foreground sm:inline">
+                  {isPdf ? "Documents" : "JSON"}
+                </span>
+              )}
+              <ChevronRightIcon
+                aria-hidden="true"
+                className={isConversion
+                  ? "size-3 shrink-0 text-muted-foreground"
+                  : "hidden size-3 text-muted-foreground sm:block"}
+              />
+              <span aria-current="page" className="truncate font-medium">
+                {active.label}
+              </span>
+            </nav>
+            {isJsonTool && (
+              <div className="ml-5 hidden min-w-0 items-center gap-2 text-xs text-muted-foreground lg:flex">
+                <FileJsonIcon className="size-3.5 shrink-0" />
+                <span className="max-w-48 truncate">
+                  {lens.sourceMetadata.fileName || lens.sourceMetadata.label}
+                </span>
+              </div>
+            )}
+            <WorkspaceControls isPdf={!isJsonTool} />
           </header>
-
-          <div className="mx-auto flex w-full max-w-[1500px] flex-1 flex-col px-4 py-4 sm:px-6 lg:px-8">
-            <section className="pb-4">
-              <p className="text-sm text-muted-foreground">
-                {activeItem.description}
-              </p>
-              <h1 className="mt-1 text-2xl font-semibold tracking-tight">
-                {activeItem.label}
-              </h1>
-            </section>
-
-            {pathname !== "/json" ? (
-              <section className="grid gap-3 border-y py-4 sm:grid-cols-2 lg:grid-cols-5">
-                <Metric
-                  label="Source"
-                  value={parseResult.error ? "Needs JSON" : sourceSummary}
-                />
-                <Metric
-                  label="Rows"
-                  value={
-                    isPreview
-                      ? `${rows.length.toLocaleString()} / ${totalRows.toLocaleString()}`
-                      : rows.length.toLocaleString()
-                  }
-                />
-                <Metric
-                  label="Columns"
-                  value={columns.length.toLocaleString()}
-                />
-                <Metric
-                  label="Keys"
-                  value={jsonStats?.keys.toLocaleString() ?? "0"}
-                />
-                <Metric
-                  label="Depth"
-                  value={jsonStats?.maxDepth.toLocaleString() ?? "0"}
-                />
-              </section>
-            ) : null}
-
-            {parseResult.error ? (
-              <Card className="mt-4 border-destructive/30 bg-destructive/5">
-                <CardContent>
-                  <h2 className="font-semibold text-destructive">
-                    JSON needs a quick fix
-                  </h2>
-                  <p className="mt-1 text-sm text-destructive/90">
-                    {parseResult.error}
-                  </p>
-                  {parseResult.line && parseResult.column ? (
-                    <p className="mt-2 font-mono text-xs text-destructive/80">
-                      Line {parseResult.line}, column {parseResult.column}
-                    </p>
-                  ) : null}
-                </CardContent>
-              </Card>
-            ) : null}
-
-            <div className="min-h-0 flex-1 py-5">
-              {largeInputWarning ? (
-                <Card className="mb-5 border-primary/20 bg-primary/5">
-                  <CardContent>
-                    <h2 className="font-semibold">
-                      {largeDataMode && isProcessing
-                        ? "Processing JSON in the background"
-                        : "Large JSON loaded"}
-                    </h2>
-                    <p className="mt-1 text-sm text-muted-foreground">
-                      {largeDataMode && isProcessing
-                        ? `${processingProgressLabel}. Input size is ${inputSizeLabel}. The current table stays usable while parsing finishes.`
-                        : largeInputWarning}
-                    </p>
-                  </CardContent>
-                </Card>
-              ) : null}
-
-              <div className="min-w-0">{children}</div>
+          <main id="workspace" className="flex min-w-0 flex-1 flex-col">
+            {!primaryTool && (
+              <div className="border-b px-4 py-4">
+                <h1 className="text-lg font-semibold">{active.label}</h1>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {active.description}
+                </p>
+              </div>
+            )}
+            <h1 className={primaryTool && !isConversion ? "sr-only" : "hidden"}>
+              {active.label}
+            </h1>
+            {isJsonTool && lens.largeInputWarning && (
+              <div
+                role="status"
+                className="m-4 rounded-md border border-primary/30 bg-primary/5 p-3 text-xs"
+              >
+                {lens.isProcessing
+                  ? lens.processingProgressLabel
+                  : lens.largeInputWarning}
+              </div>
+            )}
+            {isJsonTool &&
+              !["/formatter", "/validator", "/table", "/schema", "/typescript", "/developer", "/export"].includes(pathname) &&
+              lens.parseResult.error && (
+                <p
+                  role="alert"
+                  className="border-b border-destructive/30 bg-destructive/5 p-4 text-xs text-destructive"
+                >
+                  {lens.parseResult.error}
+                </p>
+              )}
+            <div
+              className="lens-workspace min-w-0 flex-1"
+              data-workspace={pathname.slice(1)}
+            >
+              {children}
             </div>
-          </div>
+          </main>
+          {isJsonTool && (
+            <footer className="flex flex-wrap items-center justify-between gap-2 border-t px-4 py-2 text-[11px] text-muted-foreground">
+              <span className="flex items-center gap-1.5">
+                <ShieldCheckIcon className="size-3 text-emerald-500" />
+                JSON processed in your browser
+              </span>
+              <span>
+                {lens.inputSizeLabel} ·{" "}
+                {lens.isSourceCurrent
+                  ? `${lens.jsonStats?.keys.toLocaleString() ?? 0} keys · Depth ${lens.jsonStats?.maxDepth ?? 0}`
+                  : "Processing…"}
+              </span>
+            </footer>
+          )}
         </SidebarInset>
-
-        {toast ? (
-          <div className="fixed bottom-4 left-1/2 z-50 -translate-x-1/2 rounded-lg border bg-foreground px-4 py-2 text-sm font-medium text-background shadow-lg">
-            {toast}
-          </div>
-        ) : null}
       </SidebarProvider>
     </TooltipProvider>
   )

@@ -1,5 +1,11 @@
 This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
 
+## Feature inventory and implementation plan
+
+- [JSON implementations](docs/json-implementations.md): implemented and unfinished operations, grouped by purpose.
+- [DevTools direction and delivery plan](docs/devtools-plan.md): JSON-first sequence, acceptance criteria, and boundaries for future format modules.
+- [Historical roadmap](roadmap.md): earlier F001–F144 feature descriptions; use the inventory for current status.
+
 ## Getting Started
 
 ### PDF viewer
